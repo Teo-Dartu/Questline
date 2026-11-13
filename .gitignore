@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+
+# Secrets & API Keys (CRITICAL)
+.env
+.env*.local
+*.env
+
+# Build outputs
+dist/
+build/
+out/
+
+# OS files
+.DS_Store
+Thumbs.db
