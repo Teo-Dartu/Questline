@@ -1,6 +1,6 @@
-import { ParsedMessageEnvelope } from '../../types/parser';
-import { ScheduleSummary } from '../../types/agentOutputs';
-import { updateAgentReadme, logAgentIncident } from '../../tools/autoDoc';
+import { ParsedMessageEnvelope } from '../../types/parser.js';
+import { ScheduleSummary } from '../../types/agentOutputs.js';
+import { updateAgentReadme, logAgentIncident } from '../../tools/autoDoc.js';
 
 /**
  * Schedule Agent:

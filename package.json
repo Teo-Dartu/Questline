@@ -1,5 +1,20 @@
 {
+  "name": "questline",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/server.ts",
+    "test:parser": "tsx --env-file=.env tests/fixtures/test-parser.ts",
+    "test:delegator": "tsx --env-file=.env tests/unit/test-delegator.ts",
+    "test:pipeline": "tsx --env-file=.env tests/test-pipeline.ts"
+  },
   "devDependencies": {
-    "@types/node": "^26.6.6"
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.6",
+    "tsx": "^4.19.2",
+    "typescript": "^5.0.0"
+  },
+  "dependencies": {
+    "express": "^4.22.3"
   }
 }

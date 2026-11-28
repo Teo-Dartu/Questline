@@ -1,6 +1,6 @@
-import { ParsedMessageEnvelope } from '../../types/parser';
-import { ProgressSummary } from '../../types/agentOutputs';
-import { updateAgentReadme, logAgentIncident } from '../../tools/autoDoc';
+import { ParsedMessageEnvelope } from '../../types/parser.js';
+import { ProgressSummary } from '../../types/agentOutputs.js';
+import { updateAgentReadme, logAgentIncident } from '../../tools/autoDoc.js';
 
 /**
  * Progress Agent:
