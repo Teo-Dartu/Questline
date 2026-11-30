@@ -1,54 +1,163 @@
+
 import { ParsedMessageEnvelope } from '../../types/parser.js';
 import { ScheduleSummary } from '../../types/agentOutputs.js';
 import { updateAgentReadme, logAgentIncident } from '../../tools/autoDoc.js';
 
-/**
- * Schedule Agent:
- * Monitors member availability, detects schedule constraints/illness from chat claims,
- * and interfaces with Microsoft Graph calendar getSchedule API for free/busy intervals.
- */
-export async function runScheduleAgent(message: ParsedMessageEnvelope): Promise<ScheduleSummary> {
+function unique(values: string[]): string[] {
+  return [...new Set(values.map(value => value.trim()).filter(Boolean))];
+}
+
+export async function runScheduleAgent(
+  message: ParsedMessageEnvelope
+): Promise<ScheduleSummary> {
   try {
-    console.log(`[ScheduleAgent] Processing message ${message.messageId} from ${message.senderName}`);
+    console.log(
+      `[ScheduleAgent] Processing message ${message.messageId} from ${message.senderName}`
+    );
 
-    // 1. Filter message chunks for schedule-related claims or questions
-    const scheduleChunks = message.chunks.filter(chunk => chunk.category === 'schedule');
-    const scheduleClaims = scheduleChunks.filter(chunk => chunk.type === 'claim');
+    const scheduleClaims = message.chunks.filter(
+      chunk => chunk.category === 'schedule' && chunk.type === 'claim'
+    );
 
-    // 2. Extract active constraints or availability limits from claims
-    const extractedConstraints = scheduleClaims.map(claim => claim.extractedFact || claim.text);
+    const claimTexts = scheduleClaims.map(
+      chunk => chunk.extractedFact || chunk.text
+    );
 
-    // TODO: When Microsoft Graph is connected, call /v1.0/me/calendar/getSchedule here
+    const fullText = message.rawText;
+    const lowerText = fullText.toLowerCase();
+
+    // Detect illness separately from confirmed unavailability.
+    const illnessPattern =
+      /\b(sick|ill|flu|fever|unwell|medical emergency)\b/i;
+
+    const unavailablePattern =
+      /\b(won't have time|will not have time|can't work|cannot work|unavailable|out sick|unable to work|no time to work)\b/i;
+
+    const hasIllness = illnessPattern.test(lowerText);
+    const isUnavailable = unavailablePattern.test(lowerText);
+
+    const constraints = [...claimTexts];
+
+    if (hasIllness) {
+      constraints.push('Member reported an illness.');
+    }
+
+    if (isUnavailable) {
+      constraints.push(
+        'Member explicitly reported being unavailable for work.'
+      );
+    }
+
+    // null means availability is unknown, not zero.
+    let freeHoursToday: number | null = null;
+    let freeHoursThisWeek: number | null = null;
+
+    // Extract multiple availability statements from one message.
+    // Examples:
+    // "3 hours today and 5 hours tomorrow"
+    // "10 free hours this week"
+    // "I can work 4 hrs tonight"
+    const hoursMatches = [
+      ...fullText.matchAll(
+        /\b(\d+(?:\.\d+)?)\s*(?:free\s*)?(?:hours?|hrs?)\s*(today|tonight|tomorrow|this week|per week|weekly)\b/gi
+      )
+    ];
+
+    for (const match of hoursMatches) {
+      const hours = Number(match[1]);
+      const period = match[2].toLowerCase();
+
+      if (period === 'today' || period === 'tonight') {
+        freeHoursToday = hours;
+      } else {
+        freeHoursThisWeek = hours;
+
+        if (period === 'tomorrow') {
+          constraints.push(
+            'Member reported availability for tomorrow.'
+          );
+        }
+      }
+    }
+
+    if (
+      hoursMatches.length === 0 &&
+      /\b(hours?|hrs?)\b/i.test(fullText)
+    ) {
+      constraints.push(
+        'Hours were mentioned, but the applicable time period is unclear.'
+      );
+    }
+
+    // Explicit unavailability overrides stated availability.
+    if (isUnavailable) {
+      freeHoursToday = 0;
+      freeHoursThisWeek = 0;
+    }
+
+    if (freeHoursToday === null && freeHoursThisWeek === null) {
+      constraints.push(
+        'Exact free hours are unknown; availability has not been confirmed.'
+      );
+    }
+
+    if (hasIllness && !isUnavailable) {
+      constraints.push(
+        'Illness reported; the message does not establish exact working availability.'
+      );
+    }
+
+    // Detect explicit hard deadlines.
+    const upcomingHardDeadlines: {
+      taskId: string;
+      deadline: string;
+    }[] = [];
+
+    const deadlineMatch = fullText.match(
+      /\b(?:due|deadline|must be finished|must finish|complete)\b.{0,60}?\b(?:by|on)?\s*(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|tomorrow|today)\b/i
+    );
+
+    if (deadlineMatch) {
+      upcomingHardDeadlines.push({
+        taskId: 'Unspecified task',
+        deadline: deadlineMatch[1]
+      });
+    }
+
     const summary: ScheduleSummary = {
       memberId: message.senderId,
-      freeHoursToday: 4,
-      freeHoursThisWeek: 15,
-      upcomingHardDeadlines: [],
-      activeConstraints: extractedConstraints
+      freeHoursToday,
+      freeHoursThisWeek,
+      upcomingHardDeadlines,
+      activeConstraints: unique(constraints)
     };
 
-    // 3. Autodocument success directly to scheduleAgent's README.md
     updateAgentReadme({
       agentFolder: 'scheduleAgent',
       status: 'Ready',
-      lastActionSummary: `Processed message from ${message.senderName}. Found ${scheduleClaims.length} schedule claims.`
+      lastActionSummary:
+        `Processed ${scheduleClaims.length} schedule claims from ${message.senderName}. ` +
+        `Detected ${summary.activeConstraints.length} active constraints.`
     });
 
     return summary;
-  } catch (error: any) {
-    // 4. Autodocument errors or API crashes directly to scheduleAgent's INCIDENT_LOG.md
+
+  } catch (error: unknown) {
+    const errorMessage =
+      error instanceof Error ? error.message : String(error);
+
     logAgentIncident({
       agentFolder: 'scheduleAgent',
       title: 'Schedule Processing Rupture',
-      rupture: error.message || String(error),
-      response: 'Returned default fallback schedule availability',
-      result: 'Execution sustained in degraded mode'
+      rupture: errorMessage,
+      response: 'Logged the failure and propagated the error to the pipeline.',
+      result: 'Schedule summary was not produced.'
     });
 
     updateAgentReadme({
       agentFolder: 'scheduleAgent',
       status: 'Blocked',
-      lastActionSummary: `Error encountered: ${error.message}`
+      lastActionSummary: `Error encountered: ${errorMessage}`
     });
 
     throw error;
