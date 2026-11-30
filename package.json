@@ -6,7 +6,8 @@
     "start": "tsx src/server.ts",
     "test:parser": "tsx --env-file=.env tests/fixtures/test-parser.ts",
     "test:delegator": "tsx --env-file=.env tests/unit/test-delegator.ts",
-    "test:pipeline": "tsx --env-file=.env tests/test-pipeline.ts"
+    "test:pipeline": "tsx --env-file=.env tests/test-pipeline.ts",
+    "test:skills": "tsx tests/unit/test-skills.ts && tsx tests/unit/test-team-delegate.ts"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
