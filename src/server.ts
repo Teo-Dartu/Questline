@@ -8,6 +8,7 @@ import { runScheduleAgent } from './agents/scheduleAgent/index.js';
 import { runSkillsAgent } from './agents/skillsAgent/index.js';
 import { runProgressAgent } from './agents/progressAgent/index.js';
 import { runDelegator } from './agents/delegator/index.js';
+import { toDelegatorRoster, registerTeamRoutes } from './team/index.js';
 
 const app = express();
 app.use(express.json());
@@ -17,6 +18,9 @@ const PORT = process.env.PORT || 3000;
 app.get('/health', (_req: Request, res: Response) => {
   res.status(200).json({ status: 'ok', service: 'questline-agent-orchestrator' });
 });
+
+// Skills endpoints: GET /api/team, POST /api/team/recommend, POST /api/team/approve
+registerTeamRoutes(app);
 
 app.post('/api/teams-webhook', async (req: Request, res: Response) => {
   try {
@@ -39,11 +43,8 @@ app.post('/api/teams-webhook', async (req: Request, res: Response) => {
       schedule,
       skills,
       progress,
-      teamRoster: [
-        { userId: 'usr_alice', name: 'Alice', skills: ['PostgreSQL', 'Node.js'], availableHours: 0 },
-        { userId: 'usr_bob', name: 'Bob', skills: ['Node.js', 'Express', 'Docker'], availableHours: 12 },
-        { userId: 'usr_charlie', name: 'Charlie', skills: ['React', 'CSS'], availableHours: 8 }
-      ]
+      // Team from src/team/team.ts (Alice, Bob, Charlie)
+      teamRoster: toDelegatorRoster()
     });
 
     let replyText = `### Questline AI Orchestrator\n\n`;
