@@ -1,56 +1,184 @@
+
 import { ParsedMessageEnvelope } from '../../types/parser.js';
 import { ProgressSummary } from '../../types/agentOutputs.js';
 import { updateAgentReadme, logAgentIncident } from '../../tools/autoDoc.js';
 
-/**
- * Progress Agent:
- * Tracks milestone completion, monitors pending task blockers, and calculates
- * critical path status to determine whether project milestones are at risk.
- */
-export async function runProgressAgent(message: ParsedMessageEnvelope): Promise<ProgressSummary> {
+function unique(values: string[]): string[] {
+  return [...new Set(values.map(value => value.trim()).filter(Boolean))];
+}
+
+export async function runProgressAgent(
+  message: ParsedMessageEnvelope
+): Promise<ProgressSummary> {
   try {
-    console.log(`[ProgressAgent] Processing message ${message.messageId} from ${message.senderName}`);
+    console.log(
+      `[ProgressAgent] Processing message ${message.messageId} from ${message.senderName}`
+    );
 
-    // 1. Filter message chunks for progress-related claims
-    const progressChunks = message.chunks.filter(chunk => chunk.category === 'progress');
-    const completedList = progressChunks
-      .filter(chunk => chunk.type === 'claim')
-      .map(chunk => chunk.extractedFact || chunk.text);
+    // Only process progress-related claims.
+    const progressChunks = message.chunks.filter(
+      chunk => chunk.category === 'progress' && chunk.type === 'claim'
+    );
 
-    // 2. Compute critical path posture
+    const progressTexts = [message.rawText];
+
+    const progressText = progressTexts.join(' ');
+    const lowerText = progressText.toLowerCase();
+
+    // 1. Identify explicitly completed tasks.
+    const completedTasks: string[] = [];
+
+    const completionPatterns = [
+      /\b(?:completed|finished|successfully completed)\s+(?:the\s+)?(.+?)(?=[.!?,;]|$)/gi,
+      /\b(.+?)\s+(?:is|has been|was)\s+(?:completed|finished)(?=[.!?,;]|$)/gi,
+      /\b(?:done with)\s+(?:the\s+)?(.+?)(?=[.!?,;]|$)/gi
+    ];
+
+    for (const pattern of completionPatterns) {
+      for (const match of progressText.matchAll(pattern)) {
+        if (match[1]) {
+          completedTasks.push(match[1].trim());
+        }
+      }
+    }
+
+    // 2. Identify blocked tasks and their blockers.
+    const blockedTasks: ProgressSummary['blockedTasks'] = [];
+
+    const blockerPatterns = [
+      /\b(?:task\s+)?(.+?)\s+(?:is|has been|was)\s+blocked\s+by\s+(.+?)(?:\s+because\s+(.+))?$/i,
+      /\b(?:task\s+)?(.+?)\s+(?:is|has been|was)\s+blocked\s+on\s+(.+?)(?:\s+because\s+(.+))?$/i,
+      /\b(?:task\s+)?(.+?)\s+(?:is|has been|was)\s+blocked\s+because\s+(.+)$/i
+    ];
+
+    for (const text of progressTexts) {
+      for (const pattern of blockerPatterns) {
+        const match = text.match(pattern);
+
+        if (match) {
+          const taskId = match[1]?.trim() || 'Unspecified task';
+          const blockedBy = pattern.source.includes('blocked\\\\s+because')
+            ? 'Unspecified blocker'
+            : match[2]?.trim() || 'Unspecified blocker';
+
+          const reason = pattern.source.includes('blocked\\\\s+because')
+            ? match[2]?.trim() || 'A blocker was reported.'
+            : match[3]?.trim() || 'A dependency or blocker is preventing progress.';
+
+          blockedTasks.push({
+            taskId,
+            blockedBy,
+            reason
+          });
+
+          break;
+        }
+      }
+    }
+
+    // Also recognize general blocker statements when the task is unclear.
+    if (
+      blockedTasks.length === 0 &&
+      /\b(blocked|waiting on|waiting for|cannot proceed|unable to proceed)\b/i.test(
+        progressText
+      )
+    ) {
+      blockedTasks.push({
+        taskId: 'Unspecified task',
+        blockedBy: 'Unspecified blocker',
+        reason: progressText
+      });
+    }
+
+    // 3. Determine critical path status.
+    const delayedPattern =
+      /\b(delayed|behind schedule|missed deadline|past due|will not meet the deadline|cannot meet the deadline)\b/i;
+
+    const atRiskPattern =
+      /\b(at risk|might miss|may miss|could miss|potential delay|could be delayed|waiting on|waiting for)\b/i;
+
+    let criticalPathStatus: ProgressSummary['criticalPathStatus'] =
+      'on_track';
+
+    if (delayedPattern.test(lowerText)) {
+      criticalPathStatus = 'delayed';
+    } else if (
+      blockedTasks.length > 0 ||
+      atRiskPattern.test(lowerText)
+    ) {
+      criticalPathStatus = 'at_risk';
+    }
+
+    // 4. Calculate hours until deadline when explicitly provided.
+    // Default remains 48 hours when no usable deadline is reported.
+    let hoursUntilDeadline = 48;
+
+    const hoursMatch = progressText.match(
+      /\b(?:due|deadline|deliver|finish|complete)\b.{0,30}?\bin\s+(\d+(?:\.\d+)?)\s*(hours?|hrs?)\b/i
+    );
+
+    const daysMatch = progressText.match(
+      /\b(?:due|deadline|deliver|finish|complete)\b.{0,30}?\bin\s+(\d+(?:\.\d+)?)\s*(days?)\b/i
+    );
+
+    const tomorrowMatch = /\b(?:due|deadline)\b.{0,30}\btomorrow\b/i.test(
+      progressText
+    );
+
+    const todayMatch = /\b(?:due|deadline)\b.{0,30}\btoday\b/i.test(
+      progressText
+    );
+
+    if (hoursMatch) {
+      hoursUntilDeadline = Number(hoursMatch[1]);
+    } else if (daysMatch) {
+      hoursUntilDeadline = Number(daysMatch[1]) * 24;
+    } else if (tomorrowMatch) {
+      hoursUntilDeadline = 24;
+    } else if (todayMatch) {
+      hoursUntilDeadline = 12;
+    }
+
+    // 5. Build the final progress summary.
     const summary: ProgressSummary = {
       milestoneId: 'milestone-1',
-      completedTasks: completedList,
-      blockedTasks: [],
-      criticalPathStatus: 'on_track',
-      hoursUntilDeadline: 48
+      completedTasks: unique(completedTasks),
+      blockedTasks,
+      criticalPathStatus,
+      hoursUntilDeadline
     };
 
-    // 3. Autodocument success directly to progressAgent's README.md
+    // 6. Update Progress Agent documentation.
     updateAgentReadme({
       agentFolder: 'progressAgent',
       status: 'Ready',
-      lastActionSummary: `Tracked progress updates from ${message.senderName}. Milestone status: on_track.`
+      lastActionSummary:
+        `Processed ${progressChunks.length} progress claims from ${message.senderName}. ` +
+        `Completed tasks: ${summary.completedTasks.length}. ` +
+        `Blocked tasks: ${summary.blockedTasks.length}. ` +
+        `Milestone status: ${summary.criticalPathStatus}.`
     });
 
     return summary;
-  } catch (error: any) {
-    // 4. Autodocument errors directly to progressAgent's INCIDENT_LOG.md
+
+  } catch (error: unknown) {
+    const errorMessage =
+      error instanceof Error ? error.message : String(error);
+
     logAgentIncident({
       agentFolder: 'progressAgent',
       title: 'Progress Evaluation Rupture',
-      rupture: error.message || String(error),
-      response: 'Fell back to conservative at_risk warning status',
-      result: 'Alerted orchestrator to potential unrecorded blockage'
+      rupture: errorMessage,
+      response: 'Logged the failure and propagated the error to the pipeline.',
+      result: 'Progress summary was not produced.'
     });
 
     updateAgentReadme({
       agentFolder: 'progressAgent',
       status: 'Blocked',
-      lastActionSummary: `Progress evaluation failed: ${error.message}`
+      lastActionSummary: `Progress evaluation failed: ${errorMessage}`
     });
 
     throw error;
   }
 }
-
