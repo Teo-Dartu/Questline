@@ -88,7 +88,7 @@
 
 ## Current Status
 
-**Skills matching implemented, tested, and submitted for review in pull request #3.**
+**Skills matching implemented, tested, and merged into `main` through pull request #3 (approved by Teo Dartu).**
 
 Successfully tested:
 1. Skill catalog: 23 skills in 6 categories, rated 1 to 5.
@@ -107,7 +107,7 @@ Successfully tested:
 3. Approved hours are kept in memory and reset when the server restarts.
 4. Keyword detection can miss tasks phrased in unusual words. Skills stated by the parser always take priority.
 5. Friction flagging in `src/agents/skillsAgent/index.ts` is not yet connected to the matcher.
-6. `npm run test:delegator` and `npm run test:pipeline` should be re-run on `main` once pull request #3 is merged.
+6. `npm run test:delegator` and `npm run test:pipeline` should be re-run on `main` now that pull request #3 is merged.
 
 **Responsible component:** Skills Agent  
 **Source files:** `src/team/` (catalog, roster, matcher, delegation, routes), `src/agents/skillsAgent/index.ts`, `skills.py`  
