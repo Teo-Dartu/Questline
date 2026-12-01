@@ -251,6 +251,7 @@
         <input id="taskName" type="text" placeholder="Task name" aria-label="Task name">
         <button type="button" id="add-task">+ Add Task</button>
         <button type="button" id="reset-board">🔄 Reset Board</button>
+        <button type="button" id="load-team">👥 Load Team</button>
       </form>
 
       <section id="chat" class="view active">
@@ -555,6 +556,12 @@
       if (!response.ok) return;
       thread.replaceChildren();
       chatLog.splice(0, chatLog.length);
+      renderBoard(await response.json());
+    });
+
+    document.getElementById("load-team").addEventListener("click", async () => {
+      const response = await fetch("/api/team/load-board", { method: "POST" });
+      if (!response.ok) return;
       renderBoard(await response.json());
     });
 

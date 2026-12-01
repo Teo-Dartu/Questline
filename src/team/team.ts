@@ -22,6 +22,12 @@ export interface TeamMember {
    * After a person approves an assignment, use applyApproval() to subtract the task's hours.
    */
   availableHours: number | null;
+  /**
+   * Weekly schedule, written the way the Schedule Agent records chat availability:
+   * freeTimes like "Wednesday afternoon" or "Friday", busyDays like "Monday".
+   * Shown on the simulator's Project Board and Calendar when the team is loaded.
+   */
+  schedule?: { freeTimes: string[]; busyDays: string[] };
 }
 
 // Questline team. Each person fills in their own skills and hours.
@@ -53,6 +59,7 @@ export const TEAM: TeamMember[] = [
       "bi-tools": 2,
     },
     availableHours: 6,
+    schedule: { freeTimes: ["Monday evening", "Wednesday afternoon"], busyDays: ["Friday"] },
   },
   {
     id: "usr_bob",
@@ -70,6 +77,7 @@ export const TEAM: TeamMember[] = [
       "microsoft-graph": 2,
     },
     availableHours: 5,
+    schedule: { freeTimes: ["Tuesday afternoon", "Thursday evening"], busyDays: ["Monday"] },
   },
   {
     id: "usr_charlie",
@@ -86,6 +94,7 @@ export const TEAM: TeamMember[] = [
       git: 3,
     },
     availableHours: 10,
+    schedule: { freeTimes: ["Monday afternoon", "Wednesday", "Saturday morning"], busyDays: [] },
   },
 ];
 
@@ -93,6 +102,8 @@ export const TEAM: TeamMember[] = [
  * Checks a roster, including one loaded from JSON at runtime.
  * Returns a list of problems; an empty list means the roster is valid.
  */
+const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
 export function validateTeam(team: TeamMember[]): string[] {
   const errors: string[] = [];
   const seen = new Set<string>();
@@ -107,6 +118,9 @@ export function validateTeam(team: TeamMember[]): string[] {
       if (!Number.isInteger(level) || (level as number) < 1 || (level as number) > 5) {
         errors.push(`${m.name}: skill "${skill}" has level ${level}; use 1–5.`);
       }
+    }
+    for (const time of [...(m.schedule?.freeTimes ?? []), ...(m.schedule?.busyDays ?? [])]) {
+      if (!DAYS.includes(time.split(" ")[0]!)) errors.push(`${m.name}: schedule entry "${time}" must start with a day, e.g. "Wednesday afternoon".`);
     }
     if (m.availableHours !== null && !(m.availableHours >= 0)) {
       errors.push(`${m.name}: availableHours must be 0 or more, or null if not confirmed.`);

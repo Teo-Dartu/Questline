@@ -9,6 +9,7 @@
 //   POST /api/team/recommend   body: one task  { title, description?, requiredSkills?, estimatedHours? }
 //                              or a list       { tasks: [ ... ] }
 //   POST /api/team/approve     body: { memberId, hours }  (the lead approved; subtracts the hours)
+//   POST /api/team/load-board  puts the team's names, skills and schedule on the simulator's Project Board
 //
 // Hours are kept in memory and reset to team.ts when the server restarts.
 
@@ -16,6 +17,7 @@ import type { Express, Request, Response } from "express";
 import { TEAM, applyApproval, validateTeam, type TeamMember } from "./team.js";
 import { delegateTask, delegateTasks, type LlmCaller } from "./delegate.js";
 import type { TaskInput } from "./matcher.js";
+import { loadTeamOntoBoard } from "./seedBoard.js";
 
 export function registerTeamRoutes(app: Express, options: { llm?: LlmCaller | null } = {}): void {
   let team: TeamMember[] = TEAM.map((m) => ({ ...m, skills: { ...m.skills } }));
@@ -37,6 +39,11 @@ export function registerTeamRoutes(app: Express, options: { llm?: LlmCaller | nu
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });
     }
+  });
+
+  // Simulator: put the team's names, skills and schedule on the Project Board.
+  app.post("/api/team/load-board", (_req: Request, res: Response) => {
+    res.json(loadTeamOntoBoard());
   });
 
   app.post("/api/team/approve", (req: Request, res: Response) => {
