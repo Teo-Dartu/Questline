@@ -7,13 +7,25 @@ import { ParsedMessageEnvelope } from './parser.js';
 import { ScheduleSummary, SkillsSummary, ProgressSummary } from './agentOutputs.js';
 
 export type RebalanceSeverity = 'low' | 'medium' | 'high' | 'critical';
+export type DelegatorAction = 'PROPOSE_INITIAL_ASSIGNMENTS' | 'PROPOSE_TASK_REBALANCE' | 'PROPOSE_MEETING' | 'ASK_CLARIFICATION' | 'NO_ACTION';
+
+export interface AssignmentProposal {
+  memberId: string;
+  memberName: string;
+  taskId: string;
+  taskName: string;
+  reason: string;
+}
 
 export interface DelegatorDecision {
+  action?: DelegatorAction;
   rebalanceProposed: boolean;
   severity: RebalanceSeverity;
   actionSummary: string;
   reassignedTo?: string;
   taskId?: string;
+  assignments?: AssignmentProposal[];
+  proposalId?: string;
   suggestedPairing?: {
     mentor: string;
     mentee: string;
@@ -27,7 +39,7 @@ export interface TeamMember {
   userId: string;
   name: string;
   skills: string[];
-  availableHours: number;
+  availableHours: number | null;
 }
 
 export interface DelegatorInputContext {

@@ -90,6 +90,19 @@ export async function runProgressAgent(
       });
     }
 
+    // "won't have time to work on the API before Friday" is unfinished work, not a status update.
+    const cannotWork = progressText.match(
+      /\b(?:won't|will not|can't|cannot|unable to)\s+(?:have time to\s+)?work on\s+(?:the\s+)?(.+?)(?=\s+before|\s+until|[.!?,]|$)/i
+    );
+    if (cannotWork?.[1]) {
+      const taskId = cannotWork[1].trim();
+      blockedTasks.push({
+        taskId,
+        blockedBy: 'assignee unavailable',
+        reason: 'Assignee said they cannot work on this task.'
+      });
+    }
+
     // 3. Determine critical path status.
     const delayedPattern =
       /\b(delayed|behind schedule|missed deadline|past due|will not meet the deadline|cannot meet the deadline)\b/i;

@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Questline · Teams Simulator</title>
+  <style>
+    :root {
+      --teams: #464EB8;
+      --teams-dark: #3a41a0;
+      --rail: #ebebeb;
+      --ink: #242424;
+      --muted: #616161;
+      --line: #e0e0e0;
+      --canvas: #f5f5f5;
+      --card: #ffffff;
+      --sick: #c4314b;
+      --free: #0e7a3d;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+      color: var(--ink);
+      background: var(--canvas);
+    }
+    button, textarea, select, input { font: inherit; }
+    .app { display: flex; height: 100%; }
+    .rail {
+      width: 68px;
+      background: var(--teams);
+      color: white;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 12px 0;
+      gap: 8px;
+    }
+    .mark {
+      width: 36px;
+      height: 36px;
+      border-radius: 6px;
+      background: white;
+      color: var(--teams);
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      margin-bottom: 8px;
+    }
+    .rail button {
+      width: 48px;
+      height: 48px;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: white;
+      cursor: pointer;
+    }
+    .rail button[aria-current="page"] { background: rgba(255,255,255,0.22); }
+    .rail button span { display: block; font-size: 10px; margin-top: 2px; }
+    .workspace { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    .state {
+      width: 300px;
+      flex: none;
+      background: white;
+      border-left: 1px solid var(--line);
+      overflow: auto;
+      padding: 16px;
+    }
+    .state h2 { margin: 0 0 4px; font-size: 15px; }
+    .state .eyebrow { color: var(--teams); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
+    .state ul { list-style: none; margin: 8px 0 16px; padding: 0; }
+    .state li { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+    .state li strong { display: block; }
+    .pill { display: inline-block; border-radius: 10px; padding: 1px 6px; font-size: 11px; margin-left: 6px; }
+    .pill.unassigned { background: #f3f2f1; color: #616161; }
+    .pill.in_progress { background: #e8ebfa; color: #464EB8; }
+    .pill.completed { background: #dff6dd; color: #0e7a3d; }
+    header.channel {
+      height: 60px;
+      background: white;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      padding: 0 20px;
+      gap: 12px;
+    }
+    header.channel h1 { font-size: 16px; margin: 0; font-weight: 600; }
+    header.channel p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+    .setup {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      padding: 10px 16px;
+      background: white;
+      border-bottom: 1px solid var(--line);
+    }
+    .setup label { font-size: 12px; font-weight: 600; color: var(--muted); }
+    .setup input[type="text"] {
+      border: 1px solid #c7c7c7;
+      border-radius: 4px;
+      padding: 8px;
+      min-width: 160px;
+    }
+    .setup button, #senderName {
+      border: 1px solid #c7c7c7;
+      border-radius: 4px;
+      background: white;
+      padding: 8px 10px;
+    }
+    .setup button.primary, .composer button.primary { background: var(--teams); color: white; border-color: var(--teams); cursor: pointer; }
+    .view { display: none; flex: 1; min-height: 0; }
+    .view.active { display: flex; flex-direction: column; }
+    #chat { background: white; }
+    .thread {
+      flex: 1;
+      overflow: auto;
+      padding: 20px 24px 8px;
+    }
+    .bubble { display: flex; gap: 12px; margin-bottom: 16px; }
+    .avatar {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      color: white;
+      display: grid;
+      place-items: center;
+      font-size: 12px;
+      font-weight: 700;
+      flex: none;
+    }
+    .who { font-size: 13px; font-weight: 600; }
+    .when { color: var(--muted); font-weight: 400; margin-left: 8px; font-size: 12px; }
+    .said { margin: 4px 0 0; white-space: pre-wrap; }
+    .card {
+      margin-top: 8px;
+      max-width: 560px;
+      border: 1px solid var(--line);
+      border-left: 4px solid var(--teams);
+      border-radius: 4px;
+      background: var(--card);
+      padding: 12px 14px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+    }
+    .card h3 { margin: 0 0 6px; font-size: 15px; }
+    .card p { margin: 0 0 8px; font-size: 13px; line-height: 1.4; }
+    .facts { display: grid; grid-template-columns: 140px 1fr; gap: 4px 8px; font-size: 12px; margin: 8px 0; }
+    .facts dt { color: var(--muted); }
+    .actions { display: flex; gap: 8px; margin-top: 8px; }
+    .actions button, .composer button {
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .actions button {
+      background: var(--teams);
+      color: white;
+      border: 1px solid var(--teams);
+      padding: 6px 12px;
+    }
+    .actions button.secondary { background: white; color: var(--teams); }
+    .actions button:disabled { opacity: 0.55; cursor: default; }
+    .status-line { font-size: 12px; color: var(--free); margin: 6px 0 0; }
+    .composer {
+      border-top: 1px solid var(--line);
+      padding: 10px 16px 14px;
+      background: white;
+    }
+    .composer label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 6px; }
+    .composer button {
+      background: white;
+      border: 1px solid #c7c7c7;
+      padding: 6px 10px;
+    }
+    .row { display: flex; gap: 8px; }
+    #senderName, textarea {
+      border: 1px solid #c7c7c7;
+      border-radius: 4px;
+      padding: 8px;
+    }
+    #senderName { width: 160px; }
+    textarea { flex: 1; resize: none; min-height: 40px; }
+    #calendar, #inspector { padding: 20px 24px; overflow: auto; gap: 16px; }
+    .panel {
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 16px;
+    }
+    .panel h2 { margin: 0 0 12px; font-size: 16px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { border: 1px solid var(--line); padding: 8px; text-align: left; vertical-align: top; }
+    th { background: #fafafa; font-weight: 600; }
+    .block {
+      display: inline-block;
+      border-radius: 4px;
+      padding: 4px 6px;
+      margin: 2px 0;
+      color: white;
+      font-size: 12px;
+    }
+    .block.sick { background: var(--sick); }
+    .block.free { background: var(--free); }
+    .block.work { background: #8a8886; }
+    .person { font-weight: 650; }
+    .meta { color: var(--muted); font-size: 12px; }
+    .clauses { display: flex; flex-wrap: wrap; gap: 8px; }
+    .chip {
+      border-radius: 12px;
+      padding: 6px 10px;
+      background: #eef0fb;
+      font-size: 12px;
+    }
+    .chip b { color: var(--teams); }
+    pre {
+      margin: 0;
+      background: #1b1a19;
+      color: #f3f2f1;
+      padding: 12px;
+      border-radius: 4px;
+      overflow: auto;
+      font-size: 12px;
+      line-height: 1.45;
+    }
+    .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .empty { color: var(--muted); font-size: 13px; }
+    @media (max-width: 900px) {
+      .grid3 { grid-template-columns: 1fr; }
+      .facts { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <nav class="rail" aria-label="Teams">
+      <div class="mark">Q</div>
+      <button type="button" data-view="chat" aria-current="page"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h10M4 18h16"/></svg><span>Chat</span></button>
+      <button type="button" data-view="calendar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Calendar</span></button>
+      <button type="button" data-view="inspector"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><span>Agents</span></button>
+    </nav>
+    <div class="workspace">
+      <header class="channel">
+        <div>
+          <h1 id="channel-title">Questline / General</h1>
+          <p id="channel-sub">Teams simulator · no Microsoft 365 tenant</p>
+        </div>
+      </header>
+      <form class="setup" id="setup">
+        <label for="projectName">Project</label>
+        <input id="projectName" type="text" placeholder="My Group Project" aria-label="Project Name">
+        <input id="taskName" type="text" placeholder="Task name" aria-label="Task name">
+        <button type="button" id="add-task">+ Add Task</button>
+        <button type="button" id="reset-board">🔄 Reset Board</button>
+      </form>
+
+      <section id="chat" class="view active">
+        <div class="thread" id="thread"></div>
+        <form class="composer" id="composer">
+          <label for="draft">Message</label>
+          <div class="row">
+            <input id="senderName" type="text" placeholder="Your Name (e.g., Alex)" value="Alex" aria-label="Your name">
+            <textarea id="draft" rows="2" placeholder="Type a message, then press Send."></textarea>
+            <button class="primary" id="send" type="submit">Send</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="calendar" class="view">
+        <div class="panel">
+          <h2>Group meetings</h2>
+          <table>
+            <thead>
+              <tr><th>When</th><th>Meeting</th></tr>
+            </thead>
+            <tbody id="calendar-meetings">
+              <tr><td colspan="2">No group meetings yet.</td></tr>
+            </tbody>
+          </table>
+          <h2>Team availability</h2>
+          <p class="meta">Windows and hours appear here after someone says when they can work.</p>
+          <table>
+            <thead>
+              <tr><th>Member</th><th>Availability</th></tr>
+            </thead>
+            <tbody id="calendar-roster">
+              <tr><td colspan="2">No teammates yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="panel">
+          <h2>Latest schedule facts</h2>
+          <pre id="calendar-facts">Send a channel message to see the Schedule Agent's JSON.</pre>
+        </div>
+      </section>
+
+      <section id="inspector" class="view">
+        <div class="panel">
+          <h2>Parser</h2>
+          <div id="clauses" class="clauses"><p class="empty">No message parsed yet.</p></div>
+        </div>
+        <div class="grid3">
+          <div class="panel"><h2>Schedule</h2><pre id="fact-schedule">{}</pre></div>
+          <div class="panel"><h2>Skills</h2><pre id="fact-skills">{}</pre></div>
+          <div class="panel"><h2>Progress</h2><pre id="fact-progress">{}</pre></div>
+        </div>
+        <div class="panel">
+          <h2>Delegator</h2>
+          <pre id="fact-decision">{}</pre>
+        </div>
+      </section>
+    </div>
+    <aside class="state" id="project-board" aria-label="Project Board">
+      <p class="eyebrow">Project Board</p>
+      <h2 id="board-title">My Group Project</h2>
+      <p class="meta" id="board-meta">Live board</p>
+      <p class="eyebrow">Tasks</p>
+      <ul id="board-tasks"><li>Loading tasks…</li></ul>
+      <p class="eyebrow">Team</p>
+      <ul id="board-team"><li>Loading roster…</li></ul>
+    </aside>
+  </div>
+  <script>
+    const COLORS = ["#464EB8", "#0e7a3d", "#c47b14", "#c4314b", "#038387"];
+
+    const thread = document.getElementById("thread");
+    const draft = document.getElementById("draft");
+    const senderNameInput = document.getElementById("senderName");
+    let busy = false;
+    let currentTasks = [];
+    const chatLog = [];
+
+    document.querySelectorAll(".rail button").forEach((button) => {
+      button.addEventListener("click", () => showView(button.dataset.view));
+    });
+
+    function showView(name) {
+      document.querySelectorAll(".view").forEach((view) => view.classList.toggle("active", view.id === name));
+      document.querySelectorAll(".rail button").forEach((button) => {
+        if (button.dataset.view === name) button.setAttribute("aria-current", "page");
+        else button.removeAttribute("aria-current");
+      });
+      const titles = {
+        chat: [`${document.getElementById("board-title").textContent} / General`, "Teams simulator · no Microsoft 365 tenant"],
+        calendar: [`${document.getElementById("board-title").textContent} / Calendar`, "Availability reported in chat"],
+        inspector: ["Questline / Agent Inspector", "Last pipeline trace"]
+      };
+      document.getElementById("channel-title").textContent = titles[name][0];
+      document.getElementById("channel-sub").textContent = titles[name][1];
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function initials(name) {
+      return (name.trim().slice(0, 1) || "?").toUpperCase();
+    }
+
+    function colorFor(name) {
+      let hash = 0;
+      for (const char of name) hash = (hash + char.charCodeAt(0)) % COLORS.length;
+      return COLORS[hash];
+    }
+
+    function userMessage(name, text) {
+      const row = document.createElement("article");
+      row.className = "bubble";
+      row.innerHTML = `
+        <div class="avatar" style="background:${colorFor(name)}">${initials(name)}</div>
+        <div>
+          <div class="who">${escapeHtml(name)} <span class="when">just now</span></div>
+          <p class="said">${escapeHtml(text)}</p>
+        </div>`;
+      thread.appendChild(row);
+      thread.scrollTop = thread.scrollHeight;
+    }
+
+    function botCard(card) {
+      const facts = (card.body.find((block) => block.type === "FactSet") || { facts: [] }).facts;
+      const title = card.body.find((block) => block.weight === "Bolder");
+      const texts = card.body.filter((block) => block.type === "TextBlock" && block !== title);
+      const row = document.createElement("article");
+      row.className = "bubble";
+      const factHtml = facts.map((fact) => `<dt>${escapeHtml(fact.title)}</dt><dd>${escapeHtml(fact.value)}</dd>`).join("");
+      const actionHtml = card.actions.map((action, index) => {
+        const klass = index === 0 ? "" : "secondary";
+        return `<button type="button" class="${klass}" data-action="${escapeHtml(action.data.action)}" data-proposal="${escapeHtml(action.data.proposalId || "")}">${escapeHtml(action.title)}</button>`;
+      }).join("");
+      row.innerHTML = `
+        <div class="avatar" style="background:#464EB8">Q</div>
+        <div>
+          <div class="who">Questline <span class="when">Adaptive Card</span></div>
+          <div class="card">
+            <h3>${escapeHtml(title ? title.text : "Questline")}</h3>
+            ${texts.map((block) => `<p>${escapeHtml(block.text)}</p>`).join("")}
+            <dl class="facts">${factHtml}</dl>
+            <div class="actions">${actionHtml}</div>
+            <p class="status-line" hidden></p>
+          </div>
+        </div>`;
+      row.querySelectorAll(".actions button").forEach((button) => {
+        button.addEventListener("click", async () => {
+          const line = row.querySelector(".status-line");
+          const proposalId = button.dataset.proposal;
+          if (button.dataset.action === "approve" || button.dataset.action === "reject") {
+            const action = button.dataset.action === "approve" ? "APPROVE" : "REJECT";
+            const response = await fetch("/api/card-action", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action, proposalId })
+            });
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok) {
+              line.hidden = false;
+              line.textContent = payload.error || "The board did not change.";
+              return;
+            }
+            if (payload.project) renderBoard(payload.project);
+            line.hidden = false;
+            line.textContent = action === "APPROVE" ? "Approved. The board was updated." : "Rejected. The board was left unchanged.";
+          } else {
+            line.hidden = false;
+            line.textContent = "Acknowledged in the simulator.";
+          }
+          row.querySelectorAll(".actions button").forEach((item) => { item.disabled = true; });
+        });
+      });
+      thread.appendChild(row);
+      thread.scrollTop = thread.scrollHeight;
+    }
+
+    function showError(message) {
+      const row = document.createElement("article");
+      row.className = "bubble";
+      row.innerHTML = `
+        <div class="avatar" style="background:#c4314b">!</div>
+        <div>
+          <div class="who">Questline <span class="when">could not finish</span></div>
+          <p class="said">${escapeHtml(message)}</p>
+        </div>`;
+      thread.appendChild(row);
+    }
+
+    function renderInspector(trace) {
+      const clauses = document.getElementById("clauses");
+      clauses.innerHTML = trace.chunks.map((chunk) => `
+        <span class="chip"><b>${escapeHtml(chunk.type)}</b> · ${escapeHtml(chunk.category)}${chunk.subType ? ":" + escapeHtml(chunk.subType) : ""} — ${escapeHtml(chunk.text)}</span>
+      `).join("") || `<p class="empty">The parser returned no chunks.</p>`;
+      document.getElementById("fact-schedule").textContent = JSON.stringify(trace.schedule, null, 2);
+      document.getElementById("fact-skills").textContent = JSON.stringify(trace.skills, null, 2);
+      document.getElementById("fact-progress").textContent = JSON.stringify(trace.progress, null, 2);
+      document.getElementById("fact-decision").textContent = JSON.stringify(trace.decision, null, 2);
+      document.getElementById("calendar-facts").textContent = JSON.stringify(trace.schedule, null, 2);
+      if (trace.project) renderBoard(trace.project);
+    }
+
+    function hoursLabel(hours) {
+      return hours == null ? "hours not stated" : `${hours}h open`;
+    }
+
+    function renderBoard(project) {
+      const statusLabel = { unassigned: "Unassigned", in_progress: "In progress", completed: "Completed" };
+      currentTasks = (project.tasks || []).map((task) => task.name);
+      document.getElementById("board-title").textContent = project.name || "My Group Project";
+      document.getElementById("channel-title").textContent = `${project.name || "Questline"} / General`;
+      document.getElementById("board-meta").textContent = project.projectDeadline ? `Due ${project.projectDeadline}` : "Live board";
+      const tasks = project.tasks || [];
+      const roster = project.team || [];
+      const taskLine = (task, child) => {
+        const owner = roster.find((member) => member.userId === task.assigneeId);
+        return `<li${child ? ' style="padding-left:16px"' : ""}><strong>${child ? "↳ " : ""}${escapeHtml(task.name)} <span class="pill ${escapeHtml(task.status)}">${escapeHtml(statusLabel[task.status] || task.status)}</span></strong>${owner ? escapeHtml(owner.name) : "No owner"}</li>`;
+      };
+      const roots = tasks.filter((task) => !task.parentId);
+      const taskHtml = roots.flatMap((task) => [
+        taskLine(task, false),
+        ...tasks.filter((child) => child.parentId === task.id).map((child) => taskLine(child, true))
+      ]).join("");
+      document.getElementById("board-tasks").innerHTML = taskHtml || `<li>No tasks yet. Add one above.</li>`;
+      document.getElementById("board-team").innerHTML = roster.length ? roster.map((member) => `
+        <li><strong>${escapeHtml(member.name)}</strong>${escapeHtml([hoursLabel(member.freeHours), ((member.availabilityWindows || []).length ? member.availabilityWindows : member.availableDays || []).length ? `Free ${((member.availabilityWindows || []).length ? member.availabilityWindows : member.availableDays).join(", ")}` : ""].filter(Boolean).join(" · "))} · Skills: ${escapeHtml((member.skills || []).join(", ") || "none yet")} · Tasks: ${escapeHtml((member.assignedTasks || []).join(", ") || "none")}</li>
+      `).join("") : `<li>No teammates yet. Send a message to join.</li>`;
+      const meetingRows = document.getElementById("calendar-meetings");
+      const meetings = project.meetings || [];
+      meetingRows.innerHTML = meetings.length ? meetings.map((meeting) => {
+        const who = (meeting.attendees || []).join(", ");
+        return `<tr><td>${escapeHtml(meeting.day)}</td><td><div class="person">${escapeHtml(meeting.title)}</div><div class="meta">${escapeHtml(who || "Whole group")}</div></td></tr>`;
+      }).join("") : `<tr><td colspan="2">No group meetings yet.</td></tr>`;
+      const calendar = document.getElementById("calendar-roster");
+      calendar.innerHTML = roster.length ? roster.map((member) => {
+        const windows = ((member.availabilityWindows || []).length ? member.availabilityWindows : member.availableDays || []).join(", ");
+        const blocked = (member.blockedDays || []).join(", ");
+        const detail = [windows && `Free ${windows}`, blocked && `Blocked ${blocked}`, (member.skills || []).join(", ")].filter(Boolean).join(" · ") || "No availability yet";
+        return `<tr><td><div class="person">${escapeHtml(member.name)}</div><div class="meta">${escapeHtml(hoursLabel(member.freeHours))}</div></td><td>${escapeHtml(detail)}</td></tr>`;
+      }).join("") : `<tr><td colspan="2">No teammates yet.</td></tr>`;
+    }
+
+    async function send(name, text) {
+      if (busy || !text.trim() || !name.trim()) return;
+      busy = true;
+      document.getElementById("send").disabled = true;
+      const senderName = name.trim();
+      const message = text.trim();
+      const recentHistory = chatLog.slice(-8);
+      userMessage(senderName, message);
+      try {
+        const response = await fetch("/api/simulate-chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: message, senderName, recentHistory })
+        });
+        chatLog.push({ senderName, text: message });
+        const raw = await response.text();
+        let payload = {};
+        try { payload = raw ? JSON.parse(raw) : {}; }
+        catch { throw new Error(raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() || "Pipeline failed"); }
+        if (!response.ok) throw new Error(payload.error || "Pipeline failed");
+        botCard(payload.card);
+        renderInspector(payload);
+      } catch (error) {
+        showError(error.message);
+      } finally {
+        busy = false;
+        document.getElementById("send").disabled = false;
+      }
+    }
+
+    fetch("/api/project-state").then((response) => response.json()).then(renderBoard).catch(() => {});
+
+    document.getElementById("add-task").addEventListener("click", async () => {
+      const name = document.getElementById("taskName").value.trim();
+      if (!name) return;
+      const response = await fetch("/api/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name })
+      });
+      if (!response.ok) return;
+      document.getElementById("taskName").value = "";
+      renderBoard(await response.json());
+    });
+
+    document.getElementById("reset-board").addEventListener("click", async () => {
+      const response = await fetch("/api/reset-project", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectName: document.getElementById("projectName").value.trim(),
+          tasks: currentTasks
+        })
+      });
+      if (!response.ok) return;
+      thread.replaceChildren();
+      chatLog.splice(0, chatLog.length);
+      renderBoard(await response.json());
+    });
+
+    document.getElementById("composer").addEventListener("submit", (event) => {
+      event.preventDefault();
+      const text = draft.value;
+      draft.value = "";
+      send(senderNameInput.value, text);
+    });
+  </script>
+</body>
+</html>

@@ -7,6 +7,11 @@ export interface ScheduleSummary {
     freeHoursThisWeek: number;
     upcomingHardDeadlines: { taskId: string; deadline: string }[];
     activeConstraints: string[]; // e.g. ["Doctor appointment 2-4 PM", "Out sick"]
+    availableDays?: string[];
+    availableWindows?: string[];
+    blockedDays?: string[];
+    estimatedHours?: number | null;
+    needsClarification?: boolean;
   }
   
   // What Member 2 (Skills Agent) returns to the Delegator

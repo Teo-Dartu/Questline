@@ -44,3 +44,12 @@
 - **Result (Current outcome):** `npx tsc --noEmit` passed with zero errors. `npm run test:parser` still classified Alice, Bob, and Charlie on the Groq path.
 
 ---
+
+### INC-006 — Skills questions dropped in the end-to-end pipeline
+- **When:** 2026-11-30
+- **Component:** `src/agents/skillsAgent/index.ts`, `tests/test-pipeline.ts`
+- **Rupture (What happened):** `runSkillsAgent` kept only skills chunks with `type === 'claim'`. Alice's end-to-end message includes a skills question about deploying Docker to Render. That chunk was discarded, so `reportedFriction` came back empty and the pipeline never recorded the technical question as friction.
+- **Response (How we responded):** The skills filter now keeps both `claim` and `question` chunks. Noise chunks in the skills category are still excluded.
+- **Result (Current outcome):** A direct call with a Docker question, a PostgreSQL claim, and a noise chunk returned the question and the claim in `reportedFriction`, and left the noise chunk out.
+
+---

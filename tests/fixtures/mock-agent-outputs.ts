@@ -17,7 +17,7 @@ export const SCENARIO_ALICE_RUPTURE: DelegatorInputContext = {
     senderId: 'usr_alice',
     senderName: 'Alice',
     timestamp: '2026-11-28T00:00:00.000Z',
-    rawText: "I finished the database setup, but I caught the flu and won't have time to work on the API before Friday.",
+    rawText: "Hey team, bad news—I woke up with a high fever and the flu. I finished the database setup, but I'm completely out of commission and won't be able to touch the API before Friday.",
     chunks: [
       {
         id: 'chunk-1',
@@ -65,7 +65,7 @@ export const SCENARIO_BOB_NOMINAL: DelegatorInputContext = {
     senderId: 'usr_bob',
     senderName: 'Bob',
     timestamp: '2026-11-28T00:00:00.000Z',
-    rawText: 'Pushed the API docs update. Milestone is on track.',
+    rawText: 'Just pushed the API docs update. Feeling pretty good about it — milestone is on track.',
     chunks: [
       {
         id: 'chunk-3',
@@ -105,7 +105,7 @@ export const SCENARIO_CHARLIE_SKILLS_MATCH: DelegatorInputContext = {
     senderId: 'usr_charlie',
     senderName: 'Charlie',
     timestamp: '2026-11-28T00:00:00.000Z',
-    rawText: 'Does anyone know how to deploy Docker to Render?',
+    rawText: 'Hey, does anyone know how to deploy Docker to Render? I can write the steps up if someone pairs with me.',
     chunks: [
       {
         id: 'chunk-4',

@@ -1,6 +1,9 @@
 import { ParsedMessageEnvelope } from '../../types/parser.js';
 import { SkillsSummary } from '../../types/agentOutputs.js';
 import { updateAgentReadme, logAgentIncident } from '../../tools/autoDoc.js';
+import { addSkills, ensureMember } from '../../state/projectState.js';
+import { catalogSkills } from '../../tools/skillCatalog.js';
+import { isScheduleObject } from '../../tools/availability.js';
 
 /**
  * Skills Agent:
@@ -10,19 +13,51 @@ import { updateAgentReadme, logAgentIncident } from '../../tools/autoDoc.js';
 export async function runSkillsAgent(message: ParsedMessageEnvelope): Promise<SkillsSummary> {
   try {
     console.log(`[SkillsAgent] Processing message ${message.messageId} from ${message.senderName}`);
+    ensureMember(message.senderName, message.senderId);
 
-    // 1. Filter message chunks for skills-related claims or questions
+    // 1. Keep skills claims and technical questions. Questions are friction, not noise.
     const skillChunks = message.chunks.filter(chunk => chunk.category === 'skills');
-    const skillClaims = skillChunks.filter(chunk => chunk.type === 'claim');
+    const skillSignals = skillChunks.filter(chunk => chunk.type === 'claim' || chunk.type === 'question');
 
-    // 2. Separate reported friction from stated competencies
-    const frictionPoints = skillClaims.map(claim => claim.extractedFact || claim.text);
+    // 2. Separate reported friction from stated competencies, including kickoff claims in the raw text.
+    const frictionPoints = skillSignals.map(chunk => chunk.extractedFact || chunk.text);
+    const proficiencies: string[] = [];
+    const pairingPreferences: string[] = [];
+    const analysisText = message.resolvedText || message.rawText;
+    const source = `${analysisText}\n${message.chunks.map(chunk => chunk.text).join('\n')}`;
+
+    const volunteered = source.match(/\b(?:i can|i'll|i will|i volunteer to)\s+(?:take|do|own|handle|help with)\s+(?:the\s+)?(.+?)(?=\s+since\b|\s+because\b|[.?!]|$)/i);
+    if (volunteered?.[1] && !isScheduleObject(volunteered[1])) {
+      const task = volunteered[1].trim();
+      proficiencies.push(`Volunteered: ${task}`);
+      pairingPreferences.push(`Claim: ${task}`);
+    }
+
+    const gap = source.match(/\bi (?:don't|do not) know(?: how to(?: do)?)?\s+(.+?)(?=[.?!]|$)/i);
+    if (gap?.[1]) {
+      frictionPoints.push(`Does not know: ${gap[1].trim()}`);
+    }
+
+    const openTask = source.match(/\bwho can\s+(?:take|do|own|handle)\s+(?:the\s+)?(.+?)(?=[.?!]|$)/i);
+    if (openTask?.[1]) {
+      pairingPreferences.push(`Open task: ${openTask[1].trim()}`);
+    }
+
+    const declared = message.chunks
+      .filter(chunk => chunk.intake === 'skill_profile')
+      .flatMap(chunk => (chunk.extractedFact || chunk.text).split(',').map(skill => skill.trim()));
+    const uniqueSkills = [...new Set([
+      ...catalogSkills(message.rawText),
+      ...declared,
+      ...proficiencies.map(item => item.replace(/^Volunteered:\s*/i, ''))
+    ].map(skill => skill.trim()).filter(skill => skill && skill.split(/\s+/).length <= 4 && !/^(claim|open task)/i.test(skill) && !isScheduleObject(skill)))];
+    addSkills(message.senderId, uniqueSkills);
 
     const summary: SkillsSummary = {
       memberId: message.senderId,
-      proficiencies: [],
+      proficiencies,
       reportedFriction: frictionPoints,
-      pairingPreferences: []
+      pairingPreferences
     };
 
     // 3. Autodocument success directly to skillsAgent's README.md

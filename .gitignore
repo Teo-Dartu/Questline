@@ -6,6 +6,9 @@ node_modules/
 .env*.local
 *.env
 
+# Live project board. Restarts reload this file.
+data/
+
 # Build outputs
 dist/
 build/

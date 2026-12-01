@@ -3,10 +3,11 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "start": "tsx src/server.ts",
+    "start": "tsx --env-file=.env src/server.ts",
     "test:parser": "tsx --env-file=.env tests/fixtures/test-parser.ts",
-    "test:delegator": "tsx --env-file=.env tests/unit/test-delegator.ts",
-    "test:pipeline": "tsx --env-file=.env tests/test-pipeline.ts",
+    "test:delegator": "QUESTLINE_STATE_PATH=data/tmp-delegator.json tsx --env-file=.env tests/unit/test-delegator.ts",
+    "test:pipeline": "QUESTLINE_STATE_PATH=data/tmp-pipeline.json tsx --env-file=.env tests/test-pipeline.ts",
+    "test:project": "QUESTLINE_STATE_PATH=data/tmp-project.json tsx --env-file=.env tests/test-full-project.ts",
     "test:skills": "tsx tests/unit/test-skills.ts && tsx tests/unit/test-team-delegate.ts"
   },
   "devDependencies": {

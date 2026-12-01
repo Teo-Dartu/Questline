@@ -2,6 +2,8 @@
 import { ParsedMessageEnvelope } from '../../types/parser.js';
 import { ScheduleSummary } from '../../types/agentOutputs.js';
 import { updateAgentReadme, logAgentIncident } from '../../tools/autoDoc.js';
+import { ensureMember, rememberAvailability, setFreeHours } from '../../state/projectState.js';
+import { readAvailability } from '../../tools/availability.js';
 
 function unique(values: string[]): string[] {
   return [...new Set(values.map(value => value.trim()).filter(Boolean))];
@@ -14,6 +16,7 @@ export async function runScheduleAgent(
     console.log(
       `[ScheduleAgent] Processing message ${message.messageId} from ${message.senderName}`
     );
+    ensureMember(message.senderName, message.senderId);
 
     const scheduleClaims = message.chunks.filter(
       chunk => chunk.category === 'schedule' && chunk.type === 'claim'
@@ -31,7 +34,7 @@ export async function runScheduleAgent(
       /\b(sick|ill|flu|fever|unwell|medical emergency)\b/i;
 
     const unavailablePattern =
-      /\b(won't have time|will not have time|can't work|cannot work|unavailable|out sick|unable to work|no time to work)\b/i;
+      /\b(won't have time|will not have time|can't work|cannot work|unavailable|out sick|unable to work|no time to work|out of commission|won't be able to|will not be able to)\b/i;
 
     const hasIllness = illnessPattern.test(lowerText);
     const isUnavailable = unavailablePattern.test(lowerText);
@@ -80,8 +83,31 @@ export async function runScheduleAgent(
       }
     }
 
+    const statedZeroHours = /\b0\s*(?:free\s*)?(?:hours?|hrs?)\b/i.test(fullText);
+    const reading = readAvailability(fullText);
+    if (statedZeroHours || reading.band === 'blocked') {
+      freeHoursToday = 0;
+      freeHoursThisWeek = 0;
+      constraints.push(reading.band === 'blocked'
+        ? 'Member is blocked and estimated at 0 hours.'
+        : 'Member reported 0 available hours.');
+    } else if (reading.estimatedHours !== null && freeHoursToday === null && freeHoursThisWeek === null) {
+      freeHoursThisWeek = reading.estimatedHours;
+      constraints.push(`Estimated ${reading.estimatedHours} hours (${reading.band}).`);
+    } else if (reading.needsClarification) {
+      constraints.push(`Named ${reading.availableDays.join(', ')} but did not say how many hours.`);
+    }
+    if (reading.blockedDays.length > 0) {
+      constraints.push(`Blocked ${reading.blockedDays.join(', ')}.`);
+    }
+    if (reading.availableWindows.length > 0) {
+      constraints.push(`Available ${reading.availableWindows.join(', ')}.`);
+    }
+
     if (
       hoursMatches.length === 0 &&
+      !statedZeroHours &&
+      reading.band === 'unknown' &&
       /\b(hours?|hrs?)\b/i.test(fullText)
     ) {
       constraints.push(
@@ -90,18 +116,18 @@ export async function runScheduleAgent(
     }
 
     // Explicit unavailability overrides stated availability.
-    if (isUnavailable) {
+    if (isUnavailable || statedZeroHours) {
       freeHoursToday = 0;
       freeHoursThisWeek = 0;
     }
 
-    if (freeHoursToday === null && freeHoursThisWeek === null) {
+    if (freeHoursToday === null && freeHoursThisWeek === null && !reading.needsClarification && reading.band === 'unknown') {
       constraints.push(
         'Exact free hours are unknown; availability has not been confirmed.'
       );
     }
 
-    if (hasIllness && !isUnavailable) {
+    if (hasIllness && !isUnavailable && !statedZeroHours && freeHoursToday === null && freeHoursThisWeek === null) {
       constraints.push(
         'Illness reported; the message does not establish exact working availability.'
       );
@@ -124,12 +150,34 @@ export async function runScheduleAgent(
       });
     }
 
+    const intake = message.chunks.find(chunk => chunk.intake === 'availability_intake');
+    const intakeHours = intake?.extractedFact?.match(/(\d+(?:\.\d+)?)/);
+    const hours = reading.needsClarification
+      ? null
+      : intakeHours
+        ? Number(intakeHours[1])
+        : reading.estimatedHours ?? freeHoursToday ?? freeHoursThisWeek ?? (isUnavailable || hasIllness ? 0 : null);
+    if (hours !== null) setFreeHours(message.senderId, hours);
+    if (hours !== null || reading.availableWindows.length > 0 || reading.availableDays.length > 0 || reading.blockedDays.length > 0) {
+      rememberAvailability(message.senderId, {
+        hours,
+        windows: reading.availableWindows,
+        blockedDays: reading.blockedDays,
+        availableDays: reading.availableDays
+      });
+    }
+
     const summary: ScheduleSummary = {
       memberId: message.senderId,
       freeHoursToday,
       freeHoursThisWeek,
       upcomingHardDeadlines,
-      activeConstraints: unique(constraints)
+      activeConstraints: unique(constraints),
+      availableDays: reading.availableDays,
+      availableWindows: reading.availableWindows,
+      blockedDays: reading.blockedDays,
+      estimatedHours: reading.estimatedHours,
+      needsClarification: reading.needsClarification
     };
 
     updateAgentReadme({
