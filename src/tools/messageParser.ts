@@ -1,5 +1,6 @@
 import { ParsedMessageEnvelope, ParsedChunk, IntakeTag, RecentChatMessage } from '../types/parser.js';
-import { AVAILABILITY_RULES, describeAvailability, isScheduleObject, readAvailability } from './availability.js';
+import { describeAvailability, isScheduleObject, readAvailability } from './availability.js';
+import { rateLimitError, resolveLlm } from './llmConfig.js';
 import { catalogSkills } from './skillCatalog.js';
 
 const SYSTEM_PROMPT = `You are the Message Parser for an automated team manager bot.
@@ -26,11 +27,7 @@ Rules:
    - "availability_intake": The person states availability, including messy phrasing, not only "I have 10 hours".
    - null for ordinary claims, questions, and noise.
 
-5. Availability claims:
-${AVAILABILITY_RULES}
-   Put the normalized bandwidth in "extractedFact". When a weekday is named, mention it there.
-
-6. "extractedFact": A concise 1-sentence factual summary of the clause.
+5. "extractedFact": A concise factual summary of the clause. When a weekday is named, mention it there.
 
 7. "can do", "free", or "available" followed by a day, time, or date (Friday, Wednesday, tomorrow, Dec 4th, 2pm) is category "schedule" and type "availability". Never category "skills".
    "can do" followed by a skill or task (Python, finance, presentation, UI) is category "skills" and type "task_volunteer".
@@ -41,8 +38,7 @@ ${AVAILABILITY_RULES}
    - "we need to make a presentation" → extractedFact "Presentation"
    - a group meeting or team sync → extractedFact "Group Meeting Sync"
 
-Recent Conversation Context: {{recentHistory}}
-When analyzing the incoming message, use the conversation context to resolve pronouns like 'that', 'it', or 'the former'. (e.g., if a previous message mentions 'making a presentation' and the user says 'I can do that', resolve the intent to volunteering for 'presentation').
+Use only the current message and the conversation turns supplied with it. Resolve "that", "it", and "the former" from those turns. If a previous turn says "we also need to make a presentation" and the current message says "I can do that", the volunteered entity is "presentation". Greetings and filler ("hey team", "thanks", "lol") are type "noise".
 
 Output MUST be valid JSON in this exact structure:
 {
@@ -61,7 +57,7 @@ Output MUST be valid JSON in this exact structure:
 function heuristicFallbackParse(rawText: string): ParsedChunk[] {
   const lower = rawText.toLowerCase();
 
-  if (/^(hi|hello|hey|thanks|thank you|ok|sounds good|haha|lol)[\s!.]*$/i.test(rawText.trim())) {
+  if (/^(?:hi|hello|hey|thanks|thank you|ok|okay|sounds good|haha|lol)(?:\s+(?:team|everyone|guys|all|folks|there))?[\s!.]*$/i.test(rawText.trim())) {
     return [{
       id: 'chunk-1',
       type: 'noise',
@@ -403,28 +399,22 @@ export async function parseChatMessage(
   let parsedChunks: ParsedChunk[] = [];
 
   try {
-    const apiKey = process.env.GROQ_API_KEY || process.env.OPENAI_API_KEY;
+    const llm = resolveLlm();
 
-    if (!apiKey) {
+    if (!llm) {
       parsedChunks = heuristicFallbackParse(resolvedText);
     } else {
-      const endpoint = process.env.GROQ_API_KEY
-        ? 'https://api.groq.com/openai/v1/chat/completions'
-        : 'https://api.openai.com/v1/chat/completions';
-
-      const model = process.env.GROQ_API_KEY ? 'openai/gpt-oss-20b' : 'gpt-4o-mini';
-
-      const response = await fetch(endpoint, {
+      const response = await fetch(llm.endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`
+          'Authorization': `Bearer ${llm.apiKey}`
         },
         body: JSON.stringify({
-          model,
+          model: llm.model,
           messages: [
-            { role: 'system', content: SYSTEM_PROMPT.split('{{recentHistory}}').join(historyBlock(history)) },
-            { role: 'user', content: `Sender: ${senderName}\nRecent Conversation Context: ${historyBlock(history)}\nMessage: "${rawText}"${resolvedText !== rawText ? `\nResolved message: "${resolvedText}"` : ''}` }
+            { role: 'system', content: SYSTEM_PROMPT },
+            { role: 'user', content: `Recent conversation:\n${historyBlock(history)}\n\nCurrent message from ${senderName}:\n${rawText}` }
           ],
           response_format: { type: 'json_object' },
           temperature: 0.1
@@ -433,7 +423,8 @@ export async function parseChatMessage(
       });
 
       if (!response.ok) {
-        throw new Error(`API returned status ${response.status}`);
+        const body = await response.text();
+        throw rateLimitError(response.status, body) ?? new Error(`API returned status ${response.status}`);
       }
 
       const data = await response.json();
