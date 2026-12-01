@@ -238,25 +238,31 @@ function queueAssignments(decision: DelegatorDecision, kickoff: ReturnType<typeo
   return queued;
 }
 
-const TASK_TOPICS = [
-  { label: 'Database Setup', keys: ['database', 'db', 'postgres'] },
-  { label: 'Backend API', keys: ['api', 'backend'] },
-  { label: 'Docker Deployment', keys: ['docker', 'container'] },
-  { label: 'Frontend', keys: ['frontend', 'react', 'ui'] },
-  { label: 'Docs', keys: ['docs', 'documentation'] }
-];
+function tokens(value: string): string[] {
+  return value.toLowerCase().split(/[^a-z0-9]+/).filter(token => token.length >= 3);
+}
+
+function textOverlaps(left: string, right: string): boolean {
+  const a = left.toLowerCase().trim();
+  const b = right.toLowerCase().trim();
+  if (!a || !b) return false;
+  if (a.includes(b) || b.includes(a)) return true;
+  const leftTokens = tokens(a);
+  const rightTokens = tokens(b);
+  return leftTokens.some(token => rightTokens.some(other => token === other || token.includes(other) || other.includes(token)));
+}
 
 function topicLabel(text: string): string {
-  const lower = text.toLowerCase();
-  return TASK_TOPICS.find(topic => topic.keys.some(key => lower.includes(key)))?.label ?? text.trim();
+  const cleaned = text.trim();
+  const ranked = snapshot().tasks
+    .map(task => ({ name: task.name, score: textOverlaps(task.name, cleaned) ? tokens(task.name).filter(token => tokens(cleaned).includes(token)).length + 1 : 0 }))
+    .filter(item => item.score > 0)
+    .sort((a, b) => b.score - a.score);
+  return ranked[0]?.name ?? cleaned;
 }
 
 function memberMatches(skills: string[], topic: string): boolean {
-  const keys = TASK_TOPICS.find(item => item.label === topic)?.keys ?? [topic.toLowerCase()];
-  return skills.some(skill => {
-    const name = skill.toLowerCase();
-    return keys.some(key => name.includes(key) || key.includes(name));
-  });
+  return skills.some(skill => textOverlaps(skill, topic));
 }
 
 function applyClaimProposal(context: DelegatorInputContext, decision: DelegatorDecision): DelegatorDecision {
@@ -437,15 +443,15 @@ export async function runDelegator(context: DelegatorInputContext): Promise<Dele
       rationale: typeof parsed.rationale === 'string' ? parsed.rationale : 'Model evaluated team facts and formulated decision.',
       requiresApproval: parsed.requiresApproval !== undefined ? Boolean(parsed.requiresApproval) : true
     };
-    ensureAssignment(context, decision);
+    const finalDecision = ensureAssignment(context, decision);
 
     updateAgentReadme({
       agentFolder: 'delegator',
       status: 'Ready',
-      lastActionSummary: `Evaluated ${message.senderName}: ${decision.actionSummary}`
+      lastActionSummary: `Evaluated ${message.senderName}: ${finalDecision.actionSummary}`
     });
 
-    return decision;
+    return finalDecision;
   } catch (error: unknown) {
     const messageText = error instanceof Error ? error.message : String(error);
     console.error('[Delegator Failure]:', messageText);

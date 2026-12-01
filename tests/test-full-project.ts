@@ -58,8 +58,8 @@ async function runLifecycle() {
   const defined = snapshot();
   const saved = readFileSync(process.env.QUESTLINE_STATE_PATH || 'data/projectState.json', 'utf8');
   checkpoint(defined.projectDeadline === 'December 4th', 'Deadline is December 4th');
-  checkpoint(defined.tasks.some(task => task.name === 'Finance Multi-Agent Tool' && task.status === 'unassigned'), 'Finance Multi-Agent Tool is an unassigned task');
-  checkpoint(saved.includes('December 4th') && saved.includes('Finance Multi-Agent Tool'), 'Board was written to the state file');
+  checkpoint(defined.tasks.some(task => task.name === 'Multi-Agent Tool' && task.status === 'unassigned'), 'Multi-Agent Tool is an unassigned task');
+  checkpoint(saved.includes('December 4th') && saved.includes('Multi-Agent Tool'), 'Board was written to the state file');
 
   console.log('\n--------------------------------------------------');
   console.log('TURN 2 — Alex adds a presentation');

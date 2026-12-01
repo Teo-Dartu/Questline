@@ -1,7 +1,6 @@
 import { ParsedMessageEnvelope, ParsedChunk, IntakeTag, RecentChatMessage } from '../types/parser.js';
 import { describeAvailability, isScheduleObject, readAvailability } from './availability.js';
 import { rateLimitError, resolveLlm } from './llmConfig.js';
-import { catalogSkills } from './skillCatalog.js';
 
 const SYSTEM_PROMPT = `You are the Message Parser for an automated team manager bot.
 Analyze the student's group chat message, split compound thoughts into individual clauses, and classify each clause.
@@ -30,15 +29,11 @@ Rules:
 5. "extractedFact": A concise factual summary of the clause. When a weekday is named, mention it there.
 
 7. "can do", "free", or "available" followed by a day, time, or date (Friday, Wednesday, tomorrow, Dec 4th, 2pm) is category "schedule" and type "availability". Never category "skills".
-   "can do" followed by a skill or task (Python, finance, presentation, UI) is category "skills" and type "task_volunteer".
+   "can do" followed by a skill or task name is category "skills" and type "task_volunteer".
 
-8. An unrecorded deliverable ("we need to make a presentation") is category "progress" and type "new_task". Other kickoff goals are category "progress" and type "project_definition":
-   - "we have a project due on December 4th" → extractedFact "December 4th"
-   - "we're supposed to make a multi-agent tool for managing people's finances" → extractedFact "Finance Multi-Agent Tool"
-   - "we need to make a presentation" → extractedFact "Presentation"
-   - a group meeting or team sync → extractedFact "Group Meeting Sync"
+8. Any deliverable or goal mentioned (e.g. "we need to build X", "we have to make Y", "supposed to create Z", "our project is Z") must be extracted as category "progress" and type "new_task", with extractedFact being the concise Title Case name of the deliverable (e.g. "Recipe Generator", "Marketing Report", "UI Design"). A due date stays category "progress" and type "project_definition".
 
-Use only the current message and the conversation turns supplied with it. Resolve "that", "it", and "the former" from those turns. If a previous turn says "we also need to make a presentation" and the current message says "I can do that", the volunteered entity is "presentation". Greetings and filler ("hey team", "thanks", "lol") are type "noise".
+Use only the current message and the conversation turns supplied with it. Resolve "that", "it", and "the former" from those turns. If an earlier turn names a deliverable and the current message says "I can do that", the volunteered entity is that deliverable. Greetings and filler ("hey team", "thanks", "lol") are type "noise".
 
 Output MUST be valid JSON in this exact structure:
 {
@@ -92,7 +87,7 @@ function heuristicFallbackParse(rawText: string): ParsedChunk[] {
     return [{
       id: 'chunk-1',
       type: 'question',
-      category: lower.includes('docker') || lower.includes('react') || lower.includes('api') ? 'skills' : 'other',
+      category: /\b(know|how to|anyone)\b/i.test(lower) ? 'skills' : 'other',
       text: rawText,
       extractedFact: 'User asked a technical or procedural question'
     }];
@@ -108,7 +103,7 @@ function heuristicFallbackParse(rawText: string): ParsedChunk[] {
 }
 
 function extractSkillNames(rawText: string): string[] {
-  const found = new Set<string>(catalogSkills(rawText));
+  const found = new Set<string>();
   const patterns = [
     /\bi know\s+([^.?!]+)/gi,
     /\bi(?:'m| am) good at\s+([^.?!]+)/gi,
@@ -163,9 +158,12 @@ export interface ProjectFacts {
 }
 
 function taskLabel(name: string): string {
-  const cleaned = name.replace(/^(?:the|a|an)\s+/i, '').replace(/[.?!]+$/g, '').trim();
+  const cleaned = name.replace(/^(?:the|a|an)\s+/i, '').replace(/[.?!]+$/g, '').replace(/\s+/g, ' ').trim();
   if (!cleaned) return '';
-  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+  return cleaned.split(/([\s-])/).map(part => {
+    if (!part || part === ' ' || part === '-') return part;
+    return part.charAt(0).toUpperCase() + part.slice(1);
+  }).join('');
 }
 
 function splitTaskList(raw: string): string[] {
@@ -179,8 +177,6 @@ function canonicalParent(raw: string, deliverables: string[]): string {
   const cleaned = raw.replace(/^(?:the|a|an)\s+/i, '').replace(/[.?!]+$/g, '').trim();
   const known = deliverables.find(name => name.toLowerCase().includes(cleaned.toLowerCase()) || cleaned.toLowerCase().includes(name.toLowerCase()));
   if (known) return known;
-  if (/presentation/i.test(cleaned)) return 'Presentation';
-  if (/finance/i.test(cleaned)) return 'Finance Multi-Agent Tool';
   return taskLabel(cleaned);
 }
 
@@ -230,12 +226,28 @@ function extractMeetings(text: string): { title: string; day: string }[] {
 }
 
 /** Pull a due date, deliverables, subtasks, and group meetings out of a kickoff message. */
-export function extractProjectFacts(text: string): ProjectFacts {
+const DELIVERABLE_PATTERNS = [
+  /(?:make|making|create|creating|build|building|develop|developing|design|designing|write|writing|prepare|preparing)\s+(?:a|an|the)?\s*([A-Za-z0-9_\-\s]{3,35}?)(?=\s+(?:for|by|due|with|and)\b|[.!?|]|$)/gi,
+  /(?:supposed to|need to|have to|going to)\s+(?:make|create|build|write|design)\s+(?:a|an|the)?\s*([A-Za-z0-9_\-\s]{3,35}?)(?=\s+(?:for|by|due|with|and)\b|[.!?|]|$)/gi,
+  /(?:tool|app|system|bot|platform)\s+for\s+([A-Za-z0-9_\-\s]{3,35}?)(?=\s+(?:by|due|with|and)\b|[.!?|]|$)/gi,
+  /(?:our project is|project is)\s+(?:a|an|the)?\s*([A-Za-z0-9_\-\s]{3,35}?)(?=\s+(?:for|by|due|with|and)\b|[.!?|]|$)/gi
+];
+
+function extractDeliverables(text: string): string[] {
   const deliverables: string[] = [];
+  for (const pattern of DELIVERABLE_PATTERNS) {
+    for (const match of text.matchAll(pattern)) {
+      const name = taskLabel(match[1] ?? '');
+      if (!name || name.length < 3 || isScheduleObject(name)) continue;
+      if (!deliverables.some(item => item.toLowerCase() === name.toLowerCase())) deliverables.push(name);
+    }
+  }
+  return deliverables;
+}
+
+export function extractProjectFacts(text: string): ProjectFacts {
+  const deliverables = extractDeliverables(text);
   const deadlineMatch = text.match(/\b(?:due|deadline)\s+(?:on\s+|by\s+)?((?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}(?:st|nd|rd|th)?|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)/i);
-  if (/multi-agent tool for managing (?:people'?s )?finances/i.test(text)) deliverables.push('Finance Multi-Agent Tool');
-  if (/\b(?:make|making|create|creating|build|building|do|doing|prepare|preparing|put together)\s+(?:a\s+|the\s+)?presentation\b|\bpresentation\b/i.test(text)) deliverables.push('Presentation');
-  if (/\bgroup meeting(?:\s+sync)?\b|\bteam sync\b|\bmeeting sync\b/i.test(text)) deliverables.push('Group Meeting Sync');
   return {
     deadline: deadlineMatch ? normalizeDeadline(deadlineMatch[1]) : undefined,
     deliverables,
@@ -245,10 +257,7 @@ export function extractProjectFacts(text: string): ProjectFacts {
 }
 
 function spokenDeliverable(name: string): string {
-  if (name === 'Presentation') return 'the presentation';
-  if (name === 'Finance Multi-Agent Tool') return 'the finance multi-agent tool';
-  if (name === 'Group Meeting Sync') return 'the group meeting sync';
-  return `the ${name}`;
+  return `the ${name.toLowerCase()}`;
 }
 
 function referentFrom(history: RecentChatMessage[], former: boolean): string | null {
@@ -274,7 +283,7 @@ export function resolvePronouns(rawText: string, history: RecentChatMessage[]): 
 
 function isPureDayAvailability(text: string): boolean {
   if (!/\b(can do|free|available)\b/i.test(text)) return false;
-  if (/\b(know|python|react|tailwind|docker|presentation|figma|ui|api|sql|finance)\b/i.test(text)) return false;
+  if (/\b(know|expert|proficient|experience)\b/i.test(text) || extractSkillNames(text).length > 0) return false;
   return isScheduleObject(text.replace(/^[\s\S]*?\b(?:can do|free|available)\b\s+/i, '')) || readAvailability(text).band === 'meeting';
 }
 
