@@ -380,16 +380,20 @@
       thread.scrollTop = thread.scrollHeight;
     }
 
-    function botCard(card) {
+    function botCard(card, proposalId) {
       const facts = (card.body.find((block) => block.type === "FactSet") || { facts: [] }).facts;
       const title = card.body.find((block) => block.weight === "Bolder");
       const texts = card.body.filter((block) => block.type === "TextBlock" && block !== title);
       const row = document.createElement("article");
       row.className = "bubble";
       const factHtml = facts.map((fact) => `<dt>${escapeHtml(fact.title)}</dt><dd>${escapeHtml(fact.value)}</dd>`).join("");
-      const actionHtml = card.actions.map((action, index) => {
+      const id = typeof proposalId === "string" ? proposalId.trim() : "";
+      const buttons = id
+        ? [{ title: "Approve", action: "APPROVE" }, { title: "Reject", action: "REJECT" }]
+        : [{ title: "Acknowledge", action: "acknowledge" }];
+      const actionHtml = buttons.map((action, index) => {
         const klass = index === 0 ? "" : "secondary";
-        return `<button type="button" class="${klass}" data-action="${escapeHtml(action.data.action)}" data-proposal="${escapeHtml(action.data.proposalId || "")}">${escapeHtml(action.title)}</button>`;
+        return `<button type="button" class="${klass}" data-action="${escapeHtml(action.action)}" data-proposal="${escapeHtml(id)}">${escapeHtml(action.title)}</button>`;
       }).join("");
       row.innerHTML = `
         <div class="avatar" style="background:#464EB8">Q</div>
@@ -406,9 +410,9 @@
       row.querySelectorAll(".actions button").forEach((button) => {
         button.addEventListener("click", async () => {
           const line = row.querySelector(".status-line");
-          const proposalId = button.dataset.proposal;
-          if (button.dataset.action === "approve" || button.dataset.action === "reject") {
-            const action = button.dataset.action === "approve" ? "APPROVE" : "REJECT";
+          const proposalId = (button.dataset.proposal || "").trim();
+          const action = button.dataset.action;
+          if ((action === "APPROVE" || action === "REJECT") && proposalId) {
             const response = await fetch("/api/card-action", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
@@ -519,7 +523,7 @@
         try { payload = raw ? JSON.parse(raw) : {}; }
         catch { throw new Error(raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() || "Pipeline failed"); }
         if (!response.ok) throw new Error(payload.error || "Pipeline failed");
-        botCard(payload.card);
+        botCard(payload.card, payload.proposalId || (payload.decision && payload.decision.proposalId));
         renderInspector(payload);
       } catch (error) {
         showError(error.message);
