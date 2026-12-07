@@ -17,6 +17,8 @@
     "typescript": "^5.0.0"
   },
   "dependencies": {
-    "express": "^4.22.3"
+    "express": "^4.22.3",
+    "mammoth": "^1.13.1",
+    "unpdf": "^3.0.0"
   }
 }

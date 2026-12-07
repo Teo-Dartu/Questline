@@ -11,8 +11,14 @@ import {
   registerTeamRoutes,
   recommendAssignee,
   toDelegatorRoster,
+  parseProject,
+  parseSkillsCell,
+  htmlToText,
+  uploadProject,
+  extractTasksWithAI,
   type LlmCaller,
 } from "../../src/team/index.js";
+import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -121,7 +127,7 @@ await test("unknown skill from the parser is rejected", () => {
 });
 
 // ── Express routes, with a fake app so no server is started ──
-type Handler = (req: { body?: unknown }, res: FakeRes) => unknown;
+type Handler = (req: { body?: unknown; header: (name: string) => string | undefined }, res: FakeRes) => unknown;
 class FakeRes {
   statusCode = 200;
   body: unknown;
@@ -135,14 +141,15 @@ class FakeRes {
   }
 }
 const routes = new Map<string, Handler>();
+// The last function is the handler; anything before it (like express.raw) is middleware.
 const fakeApp = {
-  get: (path: string, h: Handler) => routes.set(`GET ${path}`, h),
-  post: (path: string, h: Handler) => routes.set(`POST ${path}`, h),
+  get: (path: string, ...hs: Handler[]) => routes.set(`GET ${path}`, hs.at(-1)!),
+  post: (path: string, ...hs: Handler[]) => routes.set(`POST ${path}`, hs.at(-1)!),
 };
 registerTeamRoutes(fakeApp as never, { llm: null });
 const call = async (key: string, body?: unknown) => {
   const res = new FakeRes();
-  await routes.get(key)!({ body }, res);
+  await routes.get(key)!({ body, header: () => undefined }, res);
   return res;
 };
 
@@ -190,6 +197,99 @@ await test("POST /api/team/load-board puts names, skills and schedule on the boa
 await test("schedule entries must start with a day", () => {
   const bad = [{ ...TEAM[0]!, schedule: { freeTimes: ["afternoons"], busyDays: [] } }];
   assert.ok(validateTeam(bad).some((e) => e.includes('"afternoons"')));
+});
+
+// ── Project upload ──
+const sample = readFileSync(new URL("../../public/samples/ai-in-banking-proposal.md", import.meta.url), "utf8");
+
+await test("sample proposal: title and 8 tasks read from its table", () => {
+  const parsed = parseProject(sample, "ai-in-banking-proposal.md");
+  assert.equal(parsed.title, "Proposal: The Importance of AI in Banking");
+  assert.equal(parsed.source, "table");
+  assert.equal(parsed.tasks.length, 8);
+  assert.deepEqual(parsed.tasks[1], {
+    title: "Load and explore the fraud dataset",
+    detectFromText: false,
+    requiredSkills: [{ skill: "python", minLevel: 3 }, { skill: "sql", minLevel: 3 }],
+    estimatedHours: 3,
+  });
+  assert.deepEqual(parsed.warnings, []);
+});
+
+await test("skill names, ids and levels are recognised; unknown names are reported", () => {
+  const { skills, unknown } = parseSkillsCell("Predictive analytics (4), excel, power bi ≥ 2, Cooking");
+  assert.deepEqual(skills, [{ skill: "predictive-analytics", minLevel: 4 }, { skill: "excel" }, { skill: "bi-tools", minLevel: 2 }]);
+  assert.deepEqual(unknown, ["Cooking"]);
+});
+
+await test("a bullet list under a Tasks heading works too", () => {
+  const parsed = parseProject("# Mini project\n\n## Tasks\n- Write SQL queries (3h)\n- Build a Power BI dashboard - skills: Power BI (2); 2 hours\n\n## Notes\n- not a task\n");
+  assert.equal(parsed.source, "list");
+  assert.deepEqual(parsed.tasks.map((t) => [t.title, t.estimatedHours]), [["Write SQL queries", 3], ["Build a Power BI dashboard", 2]]);
+  assert.deepEqual(parsed.tasks[1]!.requiredSkills, [{ skill: "bi-tools", minLevel: 2 }]);
+});
+
+await test("Word tables (mammoth HTML) become readable task rows", () => {
+  const html = "<h1>Bank project</h1><table><tr><td><p><strong>Task</strong></p></td><td><p>Skills</p></td><td><p>Hours</p></td></tr>" +
+    "<tr><td><p>Clean the data</p></td><td><p>Data cleaning (3)</p></td><td><p>3</p></td></tr></table>";
+  const parsed = parseProject(htmlToText(html), "bank.docx");
+  assert.equal(parsed.title, "Bank project");
+  assert.deepEqual(parsed.tasks, [{ title: "Clean the data", detectFromText: false, requiredSkills: [{ skill: "data-cleaning", minLevel: 3 }], estimatedHours: 3 }]);
+});
+
+await test("AI extraction keeps only valid skills and levels", async () => {
+  const fakeAI: LlmCaller = async () =>
+    'Here: {"tasks":[{"title":"Model fraud","skills":[{"skill":"machine-learning","minLevel":4},{"skill":"juggling"}],"hours":5},{"title":""}]}';
+  assert.deepEqual(await extractTasksWithAI("plain pdf text", fakeAI), [
+    { title: "Model fraud", detectFromText: false, requiredSkills: [{ skill: "machine-learning", minLevel: 4 }], estimatedHours: 5 },
+  ]);
+});
+
+await test("uploading the sample proposes 7 owners and leaves 1 for Alice, matching the proposal", async () => {
+  const result = await uploadProject({ fileName: "ai-in-banking-proposal.md", data: new TextEncoder().encode(sample) }, { llm: null });
+  assert.deepEqual(
+    result.results.map((r) => r.assignee?.name ?? "REVIEW"),
+    ["Bob", "Charlie", "Alice", "Alice", "Bob", "Charlie", "Charlie", "REVIEW"],
+  );
+  assert.ok(result.proposalId);
+  assert.equal(result.card.actions[0]!.title, "Approve");
+  assert.ok(result.card.body[1]!.text!.includes("8 tasks") && result.card.body[1]!.text!.includes("1 needs Alice to decide"));
+  assert.ok(result.project.tasks.some((t) => t.name === "Excel results dashboard" && t.status === "unassigned"), "tasks wait for approval");
+});
+
+await test("POST /api/team/upload-project: approve puts owners on the board", async () => {
+  const res = await call("POST /api/team/upload-project", { fileName: "plan.md", text: "# Plan\n\n| Task | Skills | Hours |\n| --- | --- | --- |\n| Write SQL queries | SQL (3) | 2 |\n" });
+  const body = res.body as { proposalId: string; results: { assignee: { name: string } | null }[] };
+  assert.equal(res.statusCode, 200);
+  assert.equal(body.results[0]!.assignee?.name, "Charlie");
+  const { resolveProposal, snapshot } = await import("../../src/state/projectState.js");
+  resolveProposal(body.proposalId, "APPROVE");
+  const task = snapshot().tasks.find((t) => t.name === "Write SQL queries")!;
+  assert.equal(task.status, "in_progress");
+  assert.equal(task.assigneeId, "usr_charlie");
+});
+
+await test("POST /api/team/upload-project accepts raw file bytes with an X-File-Name header", async () => {
+  const res = new FakeRes();
+  const bytes = new TextEncoder().encode("# Raw\n\n## Tasks\n- Build a Power BI dashboard - skills: Power BI (2); 2 hours\n");
+  await routes.get("POST /api/team/upload-project")!({ body: bytes, header: (name) => (name === "x-file-name" ? encodeURIComponent("raw plan.md") : undefined) }, res);
+  assert.equal(res.statusCode, 200);
+  const body = res.body as { title: string; card: { body: { text?: string }[] } };
+  assert.equal(body.title, "Raw");
+  assert.ok(body.card.body[1]!.text!.includes("raw plan.md"));
+});
+
+await test("upload rejects empty files, unsupported types and files without tasks", async () => {
+  assert.equal((await call("POST /api/team/upload-project", {})).statusCode, 400);
+  const exe = await call("POST /api/team/upload-project", { fileName: "virus.exe", text: "x" });
+  assert.match((exe.body as { error: string }).error, /not a supported file/);
+  const none = await call("POST /api/team/upload-project", { fileName: "notes.txt", text: "Just some notes." });
+  assert.match((none.body as { error: string }).error, /No tasks found/);
+});
+
+await test("Word or PDF without the extra packages gives install instructions", async () => {
+  const res = await call("POST /api/team/upload-project", { fileName: "plan.pdf", text: "%PDF" });
+  if (res.statusCode === 400) assert.match((res.body as { error: string }).error, /npm install mammoth unpdf|No tasks found|readable text/);
 });
 
 console.log(`\n${passed} tests passed`);

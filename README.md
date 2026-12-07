@@ -29,6 +29,14 @@ The project board (tasks, owners, team, hours, schedules and meetings) is saved 
 npm install
 ```
 
+To upload Word (`.docx`) and PDF files in the simulator, also install the two file readers once:
+
+```bash
+npm install mammoth unpdf
+```
+
+Markdown and text uploads work without them.
+
 Create a file named `.env` in the project folder:
 
 ```
@@ -54,6 +62,8 @@ In the simulator:
 
 - **👥 Load Team** puts the team's names, skills and weekly schedules on the Project Board (from `src/team/team.ts`).
 - **+ Add Task** adds a task to the board. **🔄 Reset Board** clears the board, team and chat.
+- **📎** (next to Send) uploads a project file: `.md`, `.txt`, `.docx` or `.pdf`, up to 10 MB. Questline reads its tasks, assigns them with the skills matcher (and Groq, when a key is set), and replies with an Approve / Reject card.
+- **📄 Sample Proposal** uploads the example project *The Importance of AI in Banking* (`public/samples/`).
 - **Chat:** type who is speaking (for example Alice) and a message, then press **Send**. Questline replies with a card, and **Approve** / **Reject** updates the board.
 - **Calendar** tab: group meetings and each member's availability.
 - **Agents** tab: what the parser and each agent produced for the last message.
@@ -67,6 +77,7 @@ In the simulator:
 - `matcher.ts`: a member is eligible only if they meet every required skill at its minimum level and have enough confirmed hours. The highest skill score wins. If nobody qualifies, the task goes to **manual review** for the project lead.
 - `delegate.ts`: optional Groq step that chooses only among eligible members, and falls back to the matcher's pick.
 - `seedBoard.ts`: loads the roster onto the simulator's board (the **Load Team** button).
+- `projectUpload.ts`: reads an uploaded project file and turns its tasks into a proposal. It finds tasks in a table with **Task**, **Skills** and **Hours** columns (for example `Python (3), SQL` and `3`, where `(3)` is the minimum level), or in a bullet list under a **Tasks** heading. If neither exists, which is common in PDFs, the Groq model extracts the tasks.
 - `skills.py`: the same matching logic as a single Python file (`python skills.py` for a demo, `python skills.py --test` for its tests).
 
 ## API endpoints
@@ -84,6 +95,7 @@ In the simulator:
 | POST | `/api/team/recommend` | Recommend an assignee: `{ title, requiredSkills?, estimatedHours? }` or `{ tasks: [...] }` |
 | POST | `/api/team/approve` | Record an approved assignment: `{ memberId, hours }` |
 | POST | `/api/team/load-board` | Load the roster onto the Project Board |
+| POST | `/api/team/upload-project` | Upload a project file as `application/octet-stream` with an `X-File-Name` header, or JSON `{ fileName, text }` |
 
 ## Tests
 
@@ -94,7 +106,7 @@ In the simulator:
 | `npm run test:pipeline` | Parser → three agents → Delegator |
 | `npm run test:delegator` | Delegator decisions on fixed agent outputs |
 | `npm run test:parser` | Message parser |
-| `npm run test:skills` | Skills module, delegation, endpoints and Load Team (no key needed) |
+| `npm run test:skills` | Skills module, delegation, endpoints, Load Team and project upload (no key needed) |
 | `python skills.py --test` | Python version of the skills module |
 
 The `test:project`, `test:pipeline` and `test:delegator` scripts write to temporary files in `data/` instead of the live board. They set `QUESTLINE_STATE_PATH` in a way that only works on macOS and Linux. **On Windows PowerShell**, run them like this:
@@ -107,11 +119,12 @@ $env:QUESTLINE_STATE_PATH="data/tmp-project.json"; npx tsx --env-file=.env tests
 
 ```
 public/index.html          Teams simulator (chat, Project Board, Calendar, Agents)
+public/samples/            Sample project: The Importance of AI in Banking (.md, .docx, .pdf)
 src/server.ts              Express server and pipeline
 src/tools/                 Message parser, availability rules, skill catalog, auto-documentation
 src/agents/                Schedule, Skills, Progress agents and the Delegator
 src/state/projectState.ts  Project board, saved to data/projectState.json
-src/team/                  Skills catalog, roster, matcher and Load Team
+src/team/                  Skills catalog, roster, matcher, Load Team and project upload
 src/types/                 Shared TypeScript types
 tests/                     Project, pipeline, delegator, parser and skills tests
 docs/                      AI governance framework
