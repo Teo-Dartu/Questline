@@ -2,6 +2,16 @@
 import { ParsedMessageEnvelope } from '../../types/parser.js';
 import { ProgressSummary } from '../../types/agentOutputs.js';
 import { updateAgentReadme, logAgentIncident } from '../../tools/autoDoc.js';
+import { snapshot } from '../../state/projectState.js';
+
+function hoursUntilStoredDeadline(): number | null {
+  const deadline = snapshot().projectDeadline;
+  if (!deadline) return null;
+  const cleaned = deadline.replace(/(\d+)(st|nd|rd|th)\b/gi, '$1');
+  const when = Date.parse(`${cleaned}, ${new Date().getFullYear()}`);
+  if (Number.isNaN(when)) return null;
+  return Math.round((when - Date.now()) / 36e5);
+}
 
 function unique(values: string[]): string[] {
   return [...new Set(values.map(value => value.trim()).filter(Boolean))];
@@ -142,6 +152,7 @@ export async function runProgressAgent(
       progressText
     );
 
+    const projectHours = hoursUntilStoredDeadline();
     if (hoursMatch) {
       hoursUntilDeadline = Number(hoursMatch[1]);
     } else if (daysMatch) {
@@ -150,6 +161,11 @@ export async function runProgressAgent(
       hoursUntilDeadline = 24;
     } else if (todayMatch) {
       hoursUntilDeadline = 12;
+    } else if (projectHours !== null) {
+      hoursUntilDeadline = projectHours;
+    }
+    if (projectHours !== null && projectHours < 0) {
+      criticalPathStatus = 'delayed';
     }
 
     // 5. Build the final progress summary.

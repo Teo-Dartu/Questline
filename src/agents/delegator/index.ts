@@ -7,6 +7,7 @@ import { DelegatorInputContext, DelegatorDecision, RebalanceSeverity } from '../
 import { updateAgentReadme, logAgentIncident } from '../../tools/autoDoc.js';
 import { assignedTaskNames, proposeInitialAssignments, snapshot, stageProposal, taskIdForLabel } from '../../state/projectState.js';
 import { clarificationQuestion } from '../../tools/availability.js';
+import { rateLimitError, resolveLlm } from '../../tools/llmConfig.js';
 
 const DELEGATOR_SYSTEM_PROMPT = `You are the Delegator Orchestrator for Questline, an autonomous team management system.
 Your job is to evaluate objective status reports from sub-agents (Schedule, Skills, Progress) alongside a raw team chat message and make an executive rebalancing judgment.
@@ -160,6 +161,9 @@ function acknowledgeDays(context: DelegatorInputContext, decision: DelegatorDeci
   const days = statedWindows(context.schedule);
   const volunteered = context.skills.proficiencies.some(item => item.startsWith('Volunteered:'));
   if (!days.length || volunteered || decision.action === 'PROPOSE_TASK_REBALANCE' || decision.action === 'PROPOSE_MEETING') {
+    if (!volunteered && !decision.suggestedPairing && decision.action !== 'PROPOSE_TASK_REBALANCE' && decision.action !== 'PROPOSE_MEETING') {
+      decision.rebalanceProposed = false;
+    }
     return decision;
   }
   const list = days.length === 1 ? days[0] : `${days.slice(0, -1).join(', ')} and ${days[days.length - 1]}`;
@@ -234,25 +238,31 @@ function queueAssignments(decision: DelegatorDecision, kickoff: ReturnType<typeo
   return queued;
 }
 
-const TASK_TOPICS = [
-  { label: 'Database Setup', keys: ['database', 'db', 'postgres'] },
-  { label: 'Backend API', keys: ['api', 'backend'] },
-  { label: 'Docker Deployment', keys: ['docker', 'container'] },
-  { label: 'Frontend', keys: ['frontend', 'react', 'ui'] },
-  { label: 'Docs', keys: ['docs', 'documentation'] }
-];
+function tokens(value: string): string[] {
+  return value.toLowerCase().split(/[^a-z0-9]+/).filter(token => token.length >= 3);
+}
+
+function textOverlaps(left: string, right: string): boolean {
+  const a = left.toLowerCase().trim();
+  const b = right.toLowerCase().trim();
+  if (!a || !b) return false;
+  if (a.includes(b) || b.includes(a)) return true;
+  const leftTokens = tokens(a);
+  const rightTokens = tokens(b);
+  return leftTokens.some(token => rightTokens.some(other => token === other || token.includes(other) || other.includes(token)));
+}
 
 function topicLabel(text: string): string {
-  const lower = text.toLowerCase();
-  return TASK_TOPICS.find(topic => topic.keys.some(key => lower.includes(key)))?.label ?? text.trim();
+  const cleaned = text.trim();
+  const ranked = snapshot().tasks
+    .map(task => ({ name: task.name, score: textOverlaps(task.name, cleaned) ? tokens(task.name).filter(token => tokens(cleaned).includes(token)).length + 1 : 0 }))
+    .filter(item => item.score > 0)
+    .sort((a, b) => b.score - a.score);
+  return ranked[0]?.name ?? cleaned;
 }
 
 function memberMatches(skills: string[], topic: string): boolean {
-  const keys = TASK_TOPICS.find(item => item.label === topic)?.keys ?? [topic.toLowerCase()];
-  return skills.some(skill => {
-    const name = skill.toLowerCase();
-    return keys.some(key => name.includes(key) || key.includes(name));
-  });
+  return skills.some(skill => textOverlaps(skill, topic));
 }
 
 function applyClaimProposal(context: DelegatorInputContext, decision: DelegatorDecision): DelegatorDecision {
@@ -315,16 +325,60 @@ function readPairing(value: unknown): DelegatorDecision['suggestedPairing'] {
   return { mentor: pairing.mentor, mentee: pairing.mentee, topic: pairing.topic };
 }
 
+function delegatorPackage(context: DelegatorInputContext) {
+  const board = snapshot();
+  const { message, schedule, skills, progress } = context;
+  return {
+    sender: { userId: message.senderId, name: message.senderName },
+    schedule: {
+      memberId: schedule.memberId,
+      freeHoursToday: schedule.freeHoursToday,
+      freeHoursThisWeek: schedule.freeHoursThisWeek,
+      availableDays: schedule.availableDays ?? [],
+      availableWindows: schedule.availableWindows ?? [],
+      blockedDays: schedule.blockedDays ?? [],
+      estimatedHours: schedule.estimatedHours ?? null,
+      needsClarification: Boolean(schedule.needsClarification),
+      sharedDays: schedule.sharedDays ?? [],
+      constraints: schedule.activeConstraints
+    },
+    skills: {
+      proficiencies: skills.proficiencies,
+      reportedFriction: skills.reportedFriction,
+      pairingPreferences: skills.pairingPreferences
+    },
+    progress: {
+      completedTasks: progress.completedTasks,
+      blockedTasks: progress.blockedTasks,
+      criticalPathStatus: progress.criticalPathStatus,
+      hoursUntilDeadline: progress.hoursUntilDeadline
+    },
+    board: {
+      projectDeadline: board.projectDeadline,
+      tasks: board.tasks.map(task => ({ name: task.name, status: task.status, assigneeId: task.assigneeId ?? null })),
+      team: board.team.map(member => ({
+        userId: member.userId,
+        name: member.name,
+        skills: member.skills,
+        freeHours: member.freeHours,
+        availableDays: member.availableDays,
+        assignedTasks: member.assignedTasks
+      })),
+      meetings: board.meetings.map(meeting => ({ title: meeting.title, day: meeting.day, attendees: meeting.attendees }))
+    }
+  };
+}
+
 export async function runDelegator(context: DelegatorInputContext): Promise<DelegatorDecision> {
   const { message, schedule, skills, progress, teamRoster } = context;
 
   try {
     console.log(`[Delegator] Analyzing context for event from ${message.senderName}...`);
 
-    const apiKey = process.env.GROQ_API_KEY || process.env.OPENAI_API_KEY;
+    const llm = resolveLlm();
     const replacement = teamRoster?.find(member => member.userId !== message.senderId && (member.availableHours ?? 0) > 0);
 
-    if (!apiKey) {
+    if (!llm) {
       console.warn('[Delegator] No API key detected. Invoking deterministic fallback.');
       const isCritical = progress.criticalPathStatus !== 'on_track' || schedule.freeHoursToday === 0;
       const fallbackDecision: DelegatorDecision = {
@@ -350,26 +404,19 @@ export async function runDelegator(context: DelegatorInputContext): Promise<Dele
       return ensureAssignment(context, fallbackDecision);
     }
 
-    const endpoint = process.env.GROQ_API_KEY
-      ? 'https://api.groq.com/openai/v1/chat/completions'
-      : 'https://api.openai.com/v1/chat/completions';
-
-    // llama-3.1-8b-instant is not available on this Groq key. gpt-oss-20b is.
-    const model = process.env.GROQ_API_KEY ? 'openai/gpt-oss-20b' : 'gpt-4o-mini';
-
-    const response = await fetch(endpoint, {
+    const response = await fetch(llm.endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`
+        'Authorization': `Bearer ${llm.apiKey}`
       },
       body: JSON.stringify({
-        model,
+        model: llm.model,
         messages: [
           { role: 'system', content: DELEGATOR_SYSTEM_PROMPT },
           {
             role: 'user',
-            content: `Evaluate the following team status package and return your decision:\n${JSON.stringify({ message, schedule, skills, progress, teamRoster })}`
+            content: `Evaluate this status package and return your decision:\n${JSON.stringify(delegatorPackage(context))}`
           }
         ],
         response_format: { type: 'json_object' },
@@ -380,7 +427,7 @@ export async function runDelegator(context: DelegatorInputContext): Promise<Dele
 
     if (!response.ok) {
       const errText = await response.text();
-      throw new Error(`LLM API error status ${response.status}: ${errText}`);
+      throw rateLimitError(response.status, errText) ?? new Error(`LLM API error status ${response.status}`);
     }
 
     const resJson = await response.json() as { choices?: Array<{ message?: { content?: string } }> };
@@ -396,15 +443,15 @@ export async function runDelegator(context: DelegatorInputContext): Promise<Dele
       rationale: typeof parsed.rationale === 'string' ? parsed.rationale : 'Model evaluated team facts and formulated decision.',
       requiresApproval: parsed.requiresApproval !== undefined ? Boolean(parsed.requiresApproval) : true
     };
-    ensureAssignment(context, decision);
+    const finalDecision = ensureAssignment(context, decision);
 
     updateAgentReadme({
       agentFolder: 'delegator',
       status: 'Ready',
-      lastActionSummary: `Evaluated ${message.senderName}: ${decision.actionSummary}`
+      lastActionSummary: `Evaluated ${message.senderName}: ${finalDecision.actionSummary}`
     });
 
-    return decision;
+    return finalDecision;
   } catch (error: unknown) {
     const messageText = error instanceof Error ? error.message : String(error);
     console.error('[Delegator Failure]:', messageText);

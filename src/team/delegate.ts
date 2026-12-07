@@ -19,7 +19,7 @@ import {
   type TaskInput,
 } from "./matcher.js";
 
-export const GROQ_MODEL = "openai/gpt-oss-20b";
+export const GROQ_MODEL = process.env.QUESTLINE_MODEL?.trim() || "llama-3.1-8b-instant";
 const GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
 
 /** Anything that takes a prompt and returns the model's text. Swap in a fake for tests. */

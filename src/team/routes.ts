@@ -12,7 +12,7 @@
 //   POST /api/team/load-board  puts the team's names, skills and schedule on the simulator's Project Board
 //   POST /api/team/upload-project  a project file (.md, .txt, .docx, .pdf); Questline proposes owners for its tasks
 //   GET  /api/chat-feed?after=N    shared chat for the simulator, so every open browser sees the same messages
-//   POST /api/chat-feed            body: { clientId, items: [ { kind, senderName?, text?, card? } ] }
+//   POST /api/chat-feed            body: { clientId, items: [ { kind, senderName?, text?, card?, proposalId? } ] }
 //   POST /api/chat-feed/clear      empties the shared chat (Reset Board calls it)
 //
 // Hours are kept in memory and reset to team.ts when the server restarts.
@@ -96,7 +96,7 @@ export function registerTeamRoutes(app: Express, options: { llm?: LlmCaller | nu
 
   // Simulator: one shared chat, so a message typed in one browser shows up in every other one.
   // Kept in memory like the hours above, so it is empty again after a restart.
-  type FeedItem = { id: number; clientId: string; kind: "user" | "card" | "error"; senderName?: string; text?: string; card?: unknown };
+  type FeedItem = { id: number; clientId: string; kind: "user" | "card" | "error"; senderName?: string; text?: string; card?: unknown; proposalId?: string };
   const feed: FeedItem[] = [];
   let nextId = 1;
   let epoch = Date.now();
@@ -120,6 +120,7 @@ export function registerTeamRoutes(app: Express, options: { llm?: LlmCaller | nu
         senderName: typeof raw.senderName === "string" ? raw.senderName.slice(0, 80) : undefined,
         text: typeof raw.text === "string" ? raw.text.slice(0, 4000) : undefined,
         card: kind === "card" ? raw.card : undefined,
+        proposalId: kind === "card" && typeof raw.proposalId === "string" ? raw.proposalId.slice(0, 100) : undefined,
       });
     }
     if (feed.length > 200) feed.splice(0, feed.length - 200);
