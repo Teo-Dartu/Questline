@@ -32,6 +32,8 @@ export interface TaskInput {
   requiredSkills?: (SkillId | { skill: SkillId; minLevel?: Proficiency })[];
   /** Estimated hours to finish the task. Defaults to DEFAULT_TASK_HOURS. */
   estimatedHours?: number;
+  /** Per-task override of MatchOptions.detectFromText, e.g. false when an uploaded file lists the skills. */
+  detectFromText?: boolean;
 }
 
 export interface MatchOptions {
@@ -126,7 +128,7 @@ export function requirementsFor(task: TaskInput, options: MatchOptions = {}): Sk
     if (!existing || minLevel > existing.minLevel) reqs.set(skill, { skill, minLevel, source: "stated" });
   }
 
-  if (options.detectFromText ?? true) {
+  if (task.detectFromText ?? options.detectFromText ?? true) {
     for (const d of detectSkills(`${task.title} ${task.description ?? ""}`)) {
       if (!reqs.has(d.skill)) reqs.set(d.skill, { skill: d.skill, minLevel: defaultMin, source: "detected" });
     }

@@ -368,7 +368,7 @@
           if (item.kind === "user") {
             userMessage(item.senderName || "Teammate", item.text || "");
             chatLog.push({ senderName: item.senderName || "Teammate", text: item.text || "" });
-          } else if (item.kind === "card" && item.card) botCard(item.card);
+          } else if (item.kind === "card" && item.card) botCard(item.card, item.proposalId);
           else if (item.kind === "error") showError(item.text || "Questline could not finish.");
         }
         if (fromOthers) {
@@ -574,9 +574,9 @@
         try { payload = raw ? JSON.parse(raw) : {}; }
         catch { throw new Error(raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() || "Pipeline failed"); }
         if (!response.ok) throw new Error(payload.error || "Pipeline failed");
-        botCard(payload.card);
-        share([{ kind: "card", card: payload.card }]);
-        botCard(payload.card, payload.proposalId || (payload.decision && payload.decision.proposalId));
+        const proposalId = payload.proposalId || (payload.decision && payload.decision.proposalId);
+        botCard(payload.card, proposalId);
+        share([{ kind: "card", card: payload.card, proposalId }]);
         renderInspector(payload);
       } catch (error) {
         showError(error.message);
@@ -642,8 +642,8 @@
         });
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(payload.error || "The upload failed.");
-        botCard(payload.card);
-        share([{ kind: "card", card: payload.card }]);
+        botCard(payload.card, payload.proposalId);
+        share([{ kind: "card", card: payload.card, proposalId: payload.proposalId }]);
         if (payload.project) renderBoard(payload.project);
       } catch (error) {
         showError(error.message);
