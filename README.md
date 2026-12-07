@@ -1,6 +1,6 @@
 # Questline
 
-Questline is a multi-agent AI team manager for student group projects in Microsoft Teams. It reads the team's chat, works out who is available, who has which skills and how the work is going, and proposes task assignments, rebalances and meetings. Nothing changes until a person approves it.
+Questline is a multi-agent AI team manager for student group projects in Microsoft Teams. It reads the team's chat, works out who is available, who has which skills and how the work is going, and proposes task assignments, rebalances and meetings. Owners and proposed meetings stay off the board until a person approves that proposal. Deadlines, new deliverables, and stated availability are saved when the message is processed.
 
 Team: Teo Dartu (project lead), Janeth Kiongozi, Nazeeha Armein Muhammed.
 
@@ -13,10 +13,10 @@ Every chat message goes through the same pipeline:
    - **Schedule Agent** (`src/agents/scheduleAgent`): free hours, free days, busy days and constraints such as illness.
    - **Skills Agent** (`src/agents/skillsAgent`): skills people claim, tasks they volunteer for, and skill gaps (friction).
    - **Progress Agent** (`src/agents/progressAgent`): completed and blocked tasks, deadlines and milestone status.
-3. **Delegator** (`src/agents/delegator`) combines the three reports and decides: assign tasks, rebalance work, pair people up, propose a meeting, ask a question, or take no action.
-4. **Human approval:** the decision is shown as a card with **Approve** / **Reject**. The project board only changes after **Approve**.
+3. **Delegator** (`src/agents/delegator`) reads the three reports and returns one action: propose initial assignments, rebalance work, propose a meeting, ask a question, or take no action. Local rules check that result before the card is shown, including when the model call fails.
+4. **Human approval:** a proposal is stored with an id. The simulator shows **Approve** and **Reject** only when that id is present. **Approve** writes the assignments or the proposed meeting. **Reject** leaves them unchanged. A card with no proposal id shows **Acknowledge** and does not call the server. An explicit meeting phrase in the message is written to the calendar when the message is saved, before that approval step.
 
-The project board (tasks, owners, team, hours, schedules and meetings) is saved in `data/projectState.json`, so it survives server restarts. The `data/` folder is not committed to Git.
+The project board (tasks, owners, team, hours, schedules, meetings, and pending proposals) is saved in `data/projectState.json`, so it survives server restarts. The chat transcript is kept only in memory: the screen clears on refresh, and the server keeps the last 8 turns until it restarts. The `data/` folder is not committed to Git.
 
 ## Requirements
 
@@ -35,9 +35,9 @@ Create a file named `.env` in the project folder:
 GROQ_API_KEY=gsk_your_key_here
 ```
 
-- With a Groq key, the parser and Delegator use the `openai/gpt-oss-20b` model. (`llama-3.1-8b-instant` is not available on this project's key.)
-- `OPENAI_API_KEY` also works, with `gpt-4o-mini`.
-- With no key, or if the model call fails or the daily token limit is used up, the agents use their **local fallback rules**, and everything still runs.
+- With a Groq key, the parser and Delegator use `openai/gpt-oss-20b`. `llama-3.1-8b-instant` is not available on this project's key. Each chat message calls the model twice, parser then Delegator, and each call stops after 20 seconds.
+- `OPENAI_API_KEY` is used only when `GROQ_API_KEY` is absent, with `gpt-4o-mini`. The skills module's optional Groq step also uses `openai/gpt-oss-20b`.
+- With no key, or if the model call fails or the token limit is used up, the agents use their local fallback rules, and the pipeline still returns a card. On this key, `openai/gpt-oss-20b` is limited to 8,000 tokens per minute and 200,000 tokens per day.
 - `.env` is in `.gitignore`. Never commit it or share the key.
 
 ## Run the Teams simulator
@@ -52,9 +52,9 @@ Then open <http://localhost:3000>. `npm start` loads `.env` automatically, and t
 
 In the simulator:
 
-- **👥 Load Team** puts the team's names, skills and weekly schedules on the Project Board (from `src/team/team.ts`).
-- **+ Add Task** adds a task to the board. **🔄 Reset Board** clears the board, team and chat.
-- **Chat:** type who is speaking (for example Alice) and a message, then press **Send**. Questline replies with a card, and **Approve** / **Reject** updates the board.
+- **👥 Load Team** adds the roster from `src/team/team.ts` onto the Project Board: names, skills, hours, and weekly schedules. People who already joined through chat are updated. Tasks already on the board stay.
+- **+ Add Task** adds one unassigned task. **🔄 Reset Board** clears teammates, meetings, the deadline, pending proposals, and the on-screen chat. The task names currently listed are put back as unassigned tasks. A filled project name is kept; an empty one becomes "My Group Project".
+- **Chat:** type who is speaking and a message, then press **Send**. The last 8 messages are sent with it. The reply card shows **Approve** and **Reject** when the response includes a `proposalId`. Those buttons post `{ action: "APPROVE" }` or `{ action: "REJECT" }` with that id. Other cards show **Acknowledge**.
 - **Calendar** tab: group meetings and each member's availability.
 - **Agents** tab: what the parser and each agent produced for the last message.
 
@@ -75,10 +75,10 @@ In the simulator:
 |---|---|---|
 | GET | `/health` | Health check |
 | GET | `/api/project-state` | Current project board |
-| POST | `/api/simulate-chat` | Simulator message: `{ text, senderName }` |
+| POST | `/api/simulate-chat` | Simulator message: `{ text, senderName, recentHistory? }`. The response includes `decision.action`, `proposalId`, `card`, and `project`. |
 | POST | `/api/card-action` | Approve or reject a proposal: `{ action: "APPROVE" \| "REJECT", proposalId }` |
 | POST | `/api/tasks` | Add a task: `{ name }` |
-| POST | `/api/reset-project` | Reset the board: `{ projectName?, tasks? }` |
+| POST | `/api/reset-project` | Clear teammates, meetings, the deadline, and proposals, then rebuild tasks from `{ projectName?, tasks? }`. The simulator sends the task names currently on the board. |
 | POST | `/api/teams-webhook` | Microsoft Teams outgoing webhook |
 | GET | `/api/team` | Skills roster and hours |
 | POST | `/api/team/recommend` | Recommend an assignee: `{ title, requiredSkills?, estimatedHours? }` or `{ tasks: [...] }` |

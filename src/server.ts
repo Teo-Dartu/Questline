@@ -65,8 +65,19 @@ interface SimulationTrace {
   skills: SkillsSummary;
   progress: ProgressSummary;
   decision: DelegatorDecision;
+  proposalId: string | null;
   card: ReturnType<typeof renderAdaptiveCard>;
   project: ReturnType<typeof snapshot>;
+}
+
+function proposalIdFor(decision: DelegatorDecision): string | null {
+  const own = decision.proposalId?.trim();
+  if (own) return own;
+  const proposes = decision.action === 'PROPOSE_INITIAL_ASSIGNMENTS'
+    || decision.action === 'PROPOSE_TASK_REBALANCE'
+    || decision.action === 'PROPOSE_MEETING';
+  if (!proposes) return null;
+  return snapshot().pendingProposal?.id ?? null;
 }
 
 /** Same path as tests/test-pipeline.ts: parse, then the three agents, then the delegator. */
@@ -85,13 +96,20 @@ async function runAgentPipeline(text: string, senderId: string, senderName: stri
     progress,
     teamRoster: rosterFromState()
   });
+  const proposalId = proposalIdFor(decision);
+  const published: DelegatorDecision = {
+    ...decision,
+    action: decision.action ?? 'NO_ACTION',
+    proposalId: proposalId ?? undefined
+  };
   return {
     chunks: envelope.chunks,
     schedule,
     skills,
     progress,
-    decision,
-    card: renderAdaptiveCard(decision),
+    decision: published,
+    proposalId,
+    card: renderAdaptiveCard(published),
     project: snapshot()
   };
 }
@@ -115,7 +133,7 @@ function renderAdaptiveCard(decision: DelegatorDecision) {
     });
   }
 
-  const assignsWork = decision.rebalanceProposed || Boolean(decision.reassignedTo) || Boolean(decision.suggestedPairing) || decision.action === 'PROPOSE_MEETING' || Boolean(decision.proposalId);
+  const proposalId = decision.proposalId?.trim() ?? '';
   const title = decision.action === 'ASK_CLARIFICATION'
     ? 'Quick question'
     : decision.action === 'PROPOSE_MEETING'
@@ -129,10 +147,10 @@ function renderAdaptiveCard(decision: DelegatorDecision) {
       : decision.suggestedPairing
         ? 'Pairing assignment proposed'
         : 'Update acknowledged';
-  const actions = assignsWork
+  const actions = proposalId
     ? [
-        { type: 'Action.Submit', title: 'Approve', data: { action: 'approve', proposalId: decision.proposalId } },
-        { type: 'Action.Submit', title: 'Reject', data: { action: 'reject', proposalId: decision.proposalId } }
+        { type: 'Action.Submit', title: 'Approve', data: { action: 'APPROVE', proposalId } },
+        { type: 'Action.Submit', title: 'Reject', data: { action: 'REJECT', proposalId } }
       ]
     : [{ type: 'Action.Submit', title: 'Acknowledge', data: { action: 'acknowledge' } }];
 
