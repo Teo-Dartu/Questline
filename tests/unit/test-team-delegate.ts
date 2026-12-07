@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import {
   TEAM,
+  validateTeam,
   delegateTask,
   delegateTasks,
   approveAssignment,
@@ -12,6 +13,11 @@ import {
   toDelegatorRoster,
   type LlmCaller,
 } from "../../src/team/index.js";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+// Board tests write to a temporary file, never to the real data/projectState.json.
+process.env.QUESTLINE_STATE_PATH = join(tmpdir(), `questline-test-board-${Date.now()}.json`);
 
 let passed = 0;
 async function test(name: string, fn: () => void | Promise<void>) {
@@ -165,6 +171,25 @@ await test("POST /api/team/approve updates hours", async () => {
   const after = await call("GET /api/team");
   assert.equal((after.body as { team: { id: string; availableHours: number }[] }).team.find((m) => m.id === "usr_bob")!.availableHours, 2);
   assert.equal((await call("POST /api/team/approve", { memberId: "nobody", hours: 1 })).statusCode, 400);
+});
+
+await test("POST /api/team/load-board puts names, skills and schedule on the board", async () => {
+  type Board = { team: { name: string; skills: string[]; freeHours: number | null; availabilityWindows: string[]; blockedDays: string[] }[] };
+  const first = (await call("POST /api/team/load-board")).body as Board;
+  assert.deepEqual(first.team.map((m) => m.name), ["Alice", "Bob", "Charlie"]);
+  const alice = first.team.find((m) => m.name === "Alice")!;
+  assert.equal(alice.skills[0], "Statistics");
+  assert.equal(alice.freeHours, 6);
+  assert.deepEqual(alice.availabilityWindows, ["Monday evening", "Wednesday afternoon"]);
+  assert.deepEqual(alice.blockedDays, ["Friday"]);
+  const again = (await call("POST /api/team/load-board")).body as Board;
+  assert.equal(again.team.length, 3, "loading twice adds no one");
+  assert.equal(again.team[0]!.skills.length, alice.skills.length, "loading twice duplicates no skills");
+});
+
+await test("schedule entries must start with a day", () => {
+  const bad = [{ ...TEAM[0]!, schedule: { freeTimes: ["afternoons"], busyDays: [] } }];
+  assert.ok(validateTeam(bad).some((e) => e.includes('"afternoons"')));
 });
 
 console.log(`\n${passed} tests passed`);
