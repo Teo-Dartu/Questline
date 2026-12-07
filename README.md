@@ -63,7 +63,6 @@ In the simulator:
 - **👥 Load Team** adds the roster from `src/team/team.ts` onto the Project Board: names, skills, hours, and weekly schedules. People who already joined through chat are updated. Tasks already on the board stay.
 - **+ Add Task** adds one unassigned task. **🔄 Reset Board** clears teammates, meetings, the deadline, pending proposals, and the on-screen chat. The task names currently listed are put back as unassigned tasks. A filled project name is kept; an empty one becomes "My Group Project".
 - **📎** (next to Send) uploads a project file: `.md`, `.txt`, `.docx` or `.pdf`, up to 10 MB. Questline reads its tasks, assigns them with the skills matcher (and Groq, when a key is set), and replies with an Approve / Reject card.
-- **📄 Sample Proposal** uploads the example project *The Importance of AI in Banking* (`public/samples/`).
 - **Chat:** type who is speaking and a message, then press **Send**. The last 8 messages are sent with it. The reply card shows **Approve** and **Reject** when the response includes a `proposalId`. Those buttons post `{ action: "APPROVE" }` or `{ action: "REJECT" }` with that id. Other cards show **Acknowledge**. Messages and cards are shared, so everyone with the page open sees the same chat (each browser checks for new messages every 2 seconds).
 - **Calendar** tab: group meetings and each member's availability.
 - **Agents** tab: what the parser and each agent produced for the last message.
@@ -119,7 +118,7 @@ $env:QUESTLINE_STATE_PATH="data/tmp-project.json"; npx tsx --env-file=.env tests
 
 ```
 public/index.html          Teams simulator (chat, Project Board, Calendar, Agents)
-public/samples/            Sample project: The Importance of AI in Banking (.md, .docx, .pdf)
+public/samples/            Example project to upload with 📎: The Importance of AI in Banking (.md, .docx, .pdf)
 src/server.ts              Express server and pipeline
 src/tools/                 Message parser, availability rules, skill catalog, auto-documentation
 src/agents/                Schedule, Skills, Progress agents and the Delegator
