@@ -195,11 +195,6 @@ export async function runScheduleAgent(
       availableWindows,
       blockedDays,
       estimatedHours: dayDecline ? null : reading.estimatedHours,
-      needsClarification: reading.needsClarification
-      availableDays: reading.availableDays,
-      availableWindows: reading.availableWindows,
-      blockedDays: reading.blockedDays,
-      estimatedHours: reading.estimatedHours,
       needsClarification: reading.needsClarification,
       sharedDays
     };

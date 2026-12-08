@@ -91,7 +91,7 @@ async function runLifecycle() {
   const owned = after.tasks.find(task => task.name === 'Presentation');
   const lena = after.team.find(member => member.name === 'Lena');
   checkpoint(approved?.status === 'approved', 'APPROVE marks the proposal approved');
-  checkpoint(owned?.status === 'in_progress' && lena?.assignedTasks.includes('Presentation'), 'APPROVE assigns Presentation to Lena');
+  checkpoint(Boolean(owned?.status === 'in_progress' && lena?.assignedTasks.includes('Presentation')), 'APPROVE assigns Presentation to Lena');
 
   console.log('\n--------------------------------------------------');
   console.log('TURN 4 — Friday overlap becomes a meeting after approval');

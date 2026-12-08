@@ -7,8 +7,6 @@ import { DelegatorInputContext, DelegatorDecision, RebalanceSeverity } from '../
 import { updateAgentReadme, logAgentIncident } from '../../tools/autoDoc.js';
 import { assignedTaskNames, declineTask, hasDeclinedTask, nextAssignee, proposeInitialAssignments, resolveProposal, snapshot, stageProposal, taskIdForLabel } from '../../state/projectState.js';
 import { clarificationQuestion, isScheduleObject } from '../../tools/availability.js';
-import { assignedTaskNames, proposeInitialAssignments, snapshot, stageProposal, taskIdForLabel } from '../../state/projectState.js';
-import { clarificationQuestion } from '../../tools/availability.js';
 import { rateLimitError, resolveLlm } from '../../tools/llmConfig.js';
 
 const DELEGATOR_SYSTEM_PROMPT = `You are the Delegator Orchestrator for Questline, an autonomous team management system.

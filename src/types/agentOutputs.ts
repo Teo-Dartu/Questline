@@ -3,8 +3,8 @@
 // What Member 1 (Schedule Agent) returns to the Delegator
 export interface ScheduleSummary {
     memberId: string;
-    freeHoursToday: number;
-    freeHoursThisWeek: number;
+    freeHoursToday: number | null; // null means unknown; 0 means none
+    freeHoursThisWeek: number | null;
     upcomingHardDeadlines: { taskId: string; deadline: string }[];
     activeConstraints: string[]; // e.g. ["Doctor appointment 2-4 PM", "Out sick"]
     availableDays?: string[];
