@@ -92,6 +92,7 @@ const tasks: ProjectTask[] = [];
 const meetings: ProjectMeeting[] = [];
 const team: TeamMemberState[] = [];
 const proposals: PendingProposal[] = [];
+const declinedAssignments: { userId: string; taskId: string }[] = [];
 let loaded = false;
 
 function stateFile(): string {
@@ -111,6 +112,7 @@ function ensureLoaded() {
       meetings?: ProjectMeeting[];
       team?: TeamMemberState[];
       proposals?: PendingProposal[];
+      declinedAssignments?: { userId: string; taskId: string }[];
     };
     if (saved.name) projectName = saved.name;
     projectDeadline = saved.projectDeadline ?? null;
@@ -129,6 +131,7 @@ function ensureLoaded() {
       assignments: [...(proposal.assignments ?? [])],
       meeting: proposal.meeting ? { ...proposal.meeting, attendees: [...proposal.meeting.attendees] } : undefined
     })));
+    declinedAssignments.splice(0, declinedAssignments.length, ...(saved.declinedAssignments ?? []).filter(item => item.userId && item.taskId));
   } catch (error) {
     console.warn('[ProjectState] Could not read saved board:', error instanceof Error ? error.message : error);
   }
@@ -146,6 +149,7 @@ function persist() {
     meetings,
     team,
     proposals,
+    declinedAssignments,
     pendingProposal: pending
   }, null, 2));
 }
@@ -160,6 +164,7 @@ export function resetProjectState(options?: { projectName?: string; tasks?: stri
   meetings.splice(0, meetings.length);
   team.splice(0, team.length);
   proposals.splice(0, proposals.length);
+  declinedAssignments.splice(0, declinedAssignments.length);
   persist();
   return snapshot();
 }
@@ -303,6 +308,14 @@ export function setFreeHours(userId: string, hours: number) {
   persist();
 }
 
+function sameDay(left: string, right: string): boolean {
+  return left.toLowerCase() === right.toLowerCase();
+}
+
+function dayIsBlocked(day: string, blocked: string[]): boolean {
+  return blocked.some(item => sameDay(item, day));
+}
+
 export function rememberAvailability(userId: string, details: { hours?: number | null; windows: string[]; blockedDays: string[]; availableDays?: string[] }) {
   ensureLoaded();
   const member = team.find(person => person.userId === userId);
@@ -310,12 +323,32 @@ export function rememberAvailability(userId: string, details: { hours?: number |
   if (typeof details.hours === 'number' && !Number.isNaN(details.hours)) {
     member.freeHours = Math.max(0, details.hours);
   }
-  member.availabilityWindows = [...details.windows];
-  member.blockedDays = [...details.blockedDays];
-  const days = details.availableDays?.length
-    ? details.availableDays
-    : details.windows.map(window => window.split(' ')[0]);
-  member.availableDays = [...new Set(days)];
+  const incomingBlocked = details.blockedDays.map(day => day.trim()).filter(Boolean);
+  if (incomingBlocked.length > 0) {
+    for (const day of incomingBlocked) {
+      if (!member.blockedDays.some(item => sameDay(item, day))) member.blockedDays.push(day);
+    }
+    member.availableDays = member.availableDays.filter(day => !dayIsBlocked(day, member.blockedDays));
+    member.availabilityWindows = member.availabilityWindows.filter(window => !dayIsBlocked(window.split(' ')[0] ?? '', member.blockedDays));
+    for (const window of details.windows) {
+      const day = window.split(' ')[0] ?? '';
+      if (!day || dayIsBlocked(day, member.blockedDays)) continue;
+      if (!member.availabilityWindows.some(item => item.toLowerCase() === window.toLowerCase())) member.availabilityWindows.push(window);
+      if (!member.availableDays.some(item => sameDay(item, day))) member.availableDays.push(day);
+    }
+    for (const day of details.availableDays ?? []) {
+      if (!day || dayIsBlocked(day, member.blockedDays)) continue;
+      if (!member.availableDays.some(item => sameDay(item, day))) member.availableDays.push(day);
+    }
+  } else {
+    member.availabilityWindows = [...details.windows];
+    member.blockedDays = [...details.blockedDays];
+    const days = details.availableDays?.length
+      ? details.availableDays
+      : details.windows.map(window => window.split(' ')[0]);
+    member.availableDays = [...new Set(days)].filter(day => !dayIsBlocked(day, member.blockedDays));
+    member.availabilityWindows = member.availabilityWindows.filter(window => !dayIsBlocked(window.split(' ')[0] ?? '', member.blockedDays));
+  }
   persist();
 }
 
@@ -373,6 +406,23 @@ export function assignedTaskNames(userId: string): string[] {
   return [...(team.find(person => person.userId === userId)?.assignedTasks ?? [])];
 }
 
+export function hasDeclinedTask(userId: string, taskId: string): boolean {
+  ensureLoaded();
+  return declinedAssignments.some(item => item.userId === userId && item.taskId === taskId);
+}
+
+export function declineTask(userId: string, taskId: string) {
+  ensureLoaded();
+  if (!userId || !taskId || hasDeclinedTask(userId, taskId)) return;
+  declinedAssignments.push({ userId, taskId });
+  persist();
+}
+
+function memberUnavailable(member: TeamMemberState): boolean {
+  if (member.freeHours === 0) return true;
+  return member.blockedDays.length > 0 && member.availableDays.length === 0 && member.availabilityWindows.length === 0;
+}
+
 export function proposeInitialAssignments(): AssignmentProposal[] {
   const proposals: AssignmentProposal[] = [];
   const reserved = new Map<string, number>();
@@ -385,7 +435,7 @@ export function proposeInitialAssignments(): AssignmentProposal[] {
         const skill = member.skills.find(name => keys.some(key => name.toLowerCase().includes(key)));
         return { member, remaining, skill };
       })
-      .filter(candidate => candidate.remaining >= HOURS_PER_TASK && candidate.skill)
+      .filter(candidate => candidate.remaining >= HOURS_PER_TASK && candidate.skill && !memberUnavailable(candidate.member) && !hasDeclinedTask(candidate.member.userId, task.id))
       .sort((a, b) => b.remaining - a.remaining);
 
     const pick = candidates[0];
@@ -403,6 +453,15 @@ export function proposeInitialAssignments(): AssignmentProposal[] {
   }
 
   return proposals;
+}
+
+export function nextAssignee(taskId: string, exceptUserId: string): TeamMemberState | undefined {
+  ensureLoaded();
+  const task = tasks.find(item => item.id === taskId);
+  if (!task) return undefined;
+  const keys = keysFor(task.name);
+  const open = team.filter(member => member.userId !== exceptUserId && !memberUnavailable(member) && (member.freeHours ?? 0) > 0 && !hasDeclinedTask(member.userId, taskId));
+  return open.find(member => member.skills.some(name => keys.some(key => name.toLowerCase().includes(key)))) ?? open[0];
 }
 
 export function taskIdForLabel(label: string): string | undefined {

@@ -29,7 +29,8 @@ Rules:
 5. "extractedFact": A concise factual summary of the clause. When a weekday is named, mention it there.
 
 7. "can do", "free", or "available" followed by a day, time, or date (Friday, Wednesday, tomorrow, Dec 4th, 2pm) is category "schedule" and type "availability". Never category "skills".
-   "can do" followed by a skill or task name is category "skills" and type "task_volunteer".
+   "Can't make Friday", "cannot make the meeting", "no longer free Friday", and "unavailable Friday" are category "schedule" and block that day. Do not treat the day as free.
+   "can do" followed by a skill or task (Python, finance, presentation, UI) is category "skills" and type "task_volunteer".
 
 8. Any deliverable or goal mentioned (e.g. "we need to build X", "we have to make Y", "supposed to create Z", "our project is Z") must be extracted as category "progress" and type "new_task", with extractedFact being the concise Title Case name of the deliverable (e.g. "Recipe Generator", "Marketing Report", "UI Design"). A due date stays category "progress" and type "project_definition".
 

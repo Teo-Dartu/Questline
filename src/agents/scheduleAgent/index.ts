@@ -85,7 +85,19 @@ export async function runScheduleAgent(
 
     const statedZeroHours = /\b0\s*(?:free\s*)?(?:hours?|hrs?)\b/i.test(fullText);
     const reading = readAvailability(fullText);
-    if (statedZeroHours || reading.band === 'blocked') {
+    const blockedDays = [...reading.blockedDays];
+    const availableDays = reading.availableDays.filter(day => !blockedDays.some(blocked => blocked.toLowerCase() === day.toLowerCase()));
+    const availableWindows = reading.availableWindows.filter(window => !blockedDays.some(blocked => window.toLowerCase().startsWith(blocked.toLowerCase())));
+    const declinesMeeting = /\b(?:can(?:not|'t)|cannot|unable to|won'?t|will not)\b[\s\S]{0,40}?\b(?:make|attend|join|come to)\b[\s\S]{0,24}?\b(?:the\s+)?meeting\b/i.test(fullText);
+    if (blockedDays.length === 0 && availableDays.length === 0 && declinesMeeting) {
+      const board = snapshot();
+      const pendingDay = board.pendingProposal?.meeting?.day;
+      const savedDay = [...board.meetings].reverse().find(meeting => meeting.day && meeting.day !== 'Not set')?.day;
+      const day = pendingDay && pendingDay !== 'Not set' ? pendingDay : savedDay;
+      if (day) blockedDays.push(day);
+    }
+    const dayDecline = blockedDays.length > 0 && availableDays.length === 0 && reading.estimatedHours == null && !statedZeroHours;
+    if ((statedZeroHours || reading.band === 'blocked' || isUnavailable) && !dayDecline) {
       freeHoursToday = 0;
       freeHoursThisWeek = 0;
       constraints.push(reading.band === 'blocked'
@@ -97,11 +109,11 @@ export async function runScheduleAgent(
     } else if (reading.needsClarification) {
       constraints.push(`Named ${reading.availableDays.join(', ')} but did not say how many hours.`);
     }
-    if (reading.blockedDays.length > 0) {
-      constraints.push(`Blocked ${reading.blockedDays.join(', ')}.`);
+    if (blockedDays.length > 0) {
+      constraints.push(`Blocked ${blockedDays.join(', ')}.`);
     }
-    if (reading.availableWindows.length > 0) {
-      constraints.push(`Available ${reading.availableWindows.join(', ')}.`);
+    if (availableWindows.length > 0) {
+      constraints.push(`Available ${availableWindows.join(', ')}.`);
     }
 
     if (
@@ -115,8 +127,8 @@ export async function runScheduleAgent(
       );
     }
 
-    // Explicit unavailability overrides stated availability.
-    if (isUnavailable || statedZeroHours) {
+    // A full outage overrides stated availability. A single blocked day does not.
+    if ((isUnavailable || statedZeroHours) && !dayDecline) {
       freeHoursToday = 0;
       freeHoursThisWeek = 0;
     }
@@ -156,14 +168,14 @@ export async function runScheduleAgent(
       ? null
       : intakeHours
         ? Number(intakeHours[1])
-        : reading.estimatedHours ?? freeHoursToday ?? freeHoursThisWeek ?? (isUnavailable || hasIllness ? 0 : null);
+        : reading.estimatedHours ?? freeHoursToday ?? freeHoursThisWeek ?? (!dayDecline && (isUnavailable || hasIllness) ? 0 : null);
     if (hours !== null) setFreeHours(message.senderId, hours);
-    if (hours !== null || reading.availableWindows.length > 0 || reading.availableDays.length > 0 || reading.blockedDays.length > 0) {
+    if (hours !== null || availableWindows.length > 0 || availableDays.length > 0 || blockedDays.length > 0) {
       rememberAvailability(message.senderId, {
         hours,
-        windows: reading.availableWindows,
-        blockedDays: reading.blockedDays,
-        availableDays: reading.availableDays
+        windows: availableWindows,
+        blockedDays,
+        availableDays
       });
     }
     const sharedDays = reading.availableDays.filter(day => snapshot().team.some(member =>
@@ -179,6 +191,11 @@ export async function runScheduleAgent(
       freeHoursThisWeek,
       upcomingHardDeadlines,
       activeConstraints: unique(constraints),
+      availableDays,
+      availableWindows,
+      blockedDays,
+      estimatedHours: dayDecline ? null : reading.estimatedHours,
+      needsClarification: reading.needsClarification
       availableDays: reading.availableDays,
       availableWindows: reading.availableWindows,
       blockedDays: reading.blockedDays,
