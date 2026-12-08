@@ -174,14 +174,11 @@ export function recordProjectFacts(facts: {
   deliverables: string[];
   subtasks?: { parent: string; name: string }[];
   meetings?: { title: string; day: string }[];
-}, senderName?: string) {
+}, _senderName?: string) {
   ensureLoaded();
   if (facts.deadline) projectDeadline = facts.deadline;
   for (const name of facts.deliverables) addProjectTask(name);
   for (const subtask of facts.subtasks ?? []) addProjectTask(subtask.name, subtask.parent);
-  for (const meeting of facts.meetings ?? []) {
-    scheduleMeeting({ title: meeting.title, day: meeting.day, attendees: senderName ? [senderName] : [] });
-  }
   persist();
 }
 

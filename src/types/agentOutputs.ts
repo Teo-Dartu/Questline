@@ -12,6 +12,7 @@ export interface ScheduleSummary {
     blockedDays?: string[];
     estimatedHours?: number | null;
     needsClarification?: boolean;
+    sharedDays?: string[];
   }
   
   // What Member 2 (Skills Agent) returns to the Delegator

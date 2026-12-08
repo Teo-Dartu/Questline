@@ -26,6 +26,13 @@ export async function runSkillsAgent(message: ParsedMessageEnvelope): Promise<Sk
     const analysisText = message.resolvedText || message.rawText;
     const source = `${analysisText}\n${message.chunks.map(chunk => chunk.text).join('\n')}`;
 
+    for (const chunk of message.chunks) {
+      if (chunk.type === 'task_volunteer' && chunk.extractedFact) {
+        proficiencies.push(`Volunteered: ${chunk.extractedFact}`);
+        pairingPreferences.push(`Claim: ${chunk.extractedFact}`);
+      }
+    }
+
     const volunteered = source.match(/\b(?:i can|i'll|i will|i volunteer to)\s+(?:take|do|own|handle|help with)\s+(?:the\s+)?(.+?)(?=\s+since\b|\s+because\b|[.?!]|$)/i);
     if (volunteered?.[1] && !isScheduleObject(volunteered[1])) {
       const task = volunteered[1].trim();
@@ -47,6 +54,7 @@ export async function runSkillsAgent(message: ParsedMessageEnvelope): Promise<Sk
       .filter(chunk => chunk.intake === 'skill_profile')
       .flatMap(chunk => (chunk.extractedFact || chunk.text).split(',').map(skill => skill.trim()));
     const uniqueSkills = [...new Set([
+      ...spokenSkills(analysisText),
       ...catalogSkills(message.rawText),
       ...declared,
       ...proficiencies.map(item => item.replace(/^Volunteered:\s*/i, ''))
@@ -86,4 +94,23 @@ export async function runSkillsAgent(message: ParsedMessageEnvelope): Promise<Sk
 
     throw error;
   }
+}
+
+function spokenSkills(text: string): string[] {
+  const found: string[] = [];
+  const patterns = [
+    /\bi know\s+([^.?!]+)/gi,
+    /\bi(?:'m| am) good at\s+([^.?!]+)/gi,
+    /\bmy skills are\s+([^.?!]+)/gi,
+    /\bi can work on\s+(?:the\s+)?([^.?!]+)/gi
+  ];
+  for (const pattern of patterns) {
+    for (const match of text.matchAll(pattern)) {
+      for (const part of match[1].split(/,|\band\b/i)) {
+        const skill = part.trim();
+        if (skill && skill.split(/\s+/).length <= 3 && !isScheduleObject(skill)) found.push(skill);
+      }
+    }
+  }
+  return found;
 }

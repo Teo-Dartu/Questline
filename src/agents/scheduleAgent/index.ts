@@ -19,7 +19,7 @@ export async function runScheduleAgent(
     ensureMember(message.senderName, message.senderId);
 
     const scheduleClaims = message.chunks.filter(
-      chunk => chunk.category === 'schedule' && chunk.type === 'claim'
+      chunk => chunk.category === 'schedule' && (chunk.type === 'claim' || chunk.type === 'availability')
     );
 
     const claimTexts = scheduleClaims.map(
@@ -178,6 +178,12 @@ export async function runScheduleAgent(
         availableDays
       });
     }
+    const sharedDays = reading.availableDays.filter(day => snapshot().team.some(member =>
+      member.userId !== message.senderId && member.availableDays.some(item => item.toLowerCase() === day.toLowerCase())
+    ));
+    if (sharedDays.length > 0) {
+      constraints.push(`Shared days with teammates: ${sharedDays.join(', ')}.`);
+    }
 
     const summary: ScheduleSummary = {
       memberId: message.senderId,
@@ -190,6 +196,12 @@ export async function runScheduleAgent(
       blockedDays,
       estimatedHours: dayDecline ? null : reading.estimatedHours,
       needsClarification: reading.needsClarification
+      availableDays: reading.availableDays,
+      availableWindows: reading.availableWindows,
+      blockedDays: reading.blockedDays,
+      estimatedHours: reading.estimatedHours,
+      needsClarification: reading.needsClarification,
+      sharedDays
     };
 
     updateAgentReadme({

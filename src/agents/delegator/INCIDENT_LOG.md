@@ -329,3 +329,108 @@
 - **Result (Current outcome):** Safe degradation without system crash
 
 ---
+
+### [2026-12-01T01:29:54.841Z] Delegation Decision Failure
+- **Rupture (What happened):** LLM API error status 404
+- **Response (How system reacted):** Retained existing assignment and flagged human intervention requirement
+- **Result (Current outcome):** Safe degradation without system crash
+
+---
+
+### [2026-12-01T01:29:54.969Z] Delegation Decision Failure
+- **Rupture (What happened):** LLM API error status 404
+- **Response (How system reacted):** Retained existing assignment and flagged human intervention requirement
+- **Result (Current outcome):** Safe degradation without system crash
+
+---
+
+### [2026-12-01T01:29:55.053Z] Delegation Decision Failure
+- **Rupture (What happened):** LLM API error status 404
+- **Response (How system reacted):** Retained existing assignment and flagged human intervention requirement
+- **Result (Current outcome):** Safe degradation without system crash
+
+---
+
+### [2026-12-01T01:29:56.063Z] Delegation Decision Failure
+- **Rupture (What happened):** LLM API error status 404
+- **Response (How system reacted):** Retained existing assignment and flagged human intervention requirement
+- **Result (Current outcome):** Safe degradation without system crash
+
+---
+
+### [2026-12-01T01:29:56.300Z] Delegation Decision Failure
+- **Rupture (What happened):** LLM API error status 404
+- **Response (How system reacted):** Retained existing assignment and flagged human intervention requirement
+- **Result (Current outcome):** Safe degradation without system crash
+
+---
+
+### [2026-12-01T03:28:03.292Z] Delegation Decision Failure
+- **Rupture (What happened):** LLM API error status 404
+- **Response (How system reacted):** Retained existing assignment and flagged human intervention requirement
+- **Result (Current outcome):** Safe degradation without system crash
+
+---
+
+### [2026-12-01T03:28:03.391Z] Delegation Decision Failure
+- **Rupture (What happened):** LLM API error status 404
+- **Response (How system reacted):** Retained existing assignment and flagged human intervention requirement
+- **Result (Current outcome):** Safe degradation without system crash
+
+---
+
+### [2026-12-01T03:28:03.474Z] Delegation Decision Failure
+- **Rupture (What happened):** LLM API error status 404
+- **Response (How system reacted):** Retained existing assignment and flagged human intervention requirement
+- **Result (Current outcome):** Safe degradation without system crash
+
+---
+
+### [2026-12-01T03:28:04.429Z] Delegation Decision Failure
+- **Rupture (What happened):** LLM API error status 404
+- **Response (How system reacted):** Retained existing assignment and flagged human intervention requirement
+- **Result (Current outcome):** Safe degradation without system crash
+
+---
+
+### [2026-12-01T03:28:04.679Z] Delegation Decision Failure
+- **Rupture (What happened):** LLM API error status 404
+- **Response (How system reacted):** Retained existing assignment and flagged human intervention requirement
+- **Result (Current outcome):** Safe degradation without system crash
+
+---
+
+### [2026-12-01T03:29:18.091Z] Delegation Decision Failure
+- **Rupture (What happened):** LLM API error status 404
+- **Response (How system reacted):** Retained existing assignment and flagged human intervention requirement
+- **Result (Current outcome):** Safe degradation without system crash
+
+---
+
+### [2026-12-01T03:29:18.176Z] Delegation Decision Failure
+- **Rupture (What happened):** LLM API error status 404
+- **Response (How system reacted):** Retained existing assignment and flagged human intervention requirement
+- **Result (Current outcome):** Safe degradation without system crash
+
+---
+
+### [2026-12-01T03:29:18.261Z] Delegation Decision Failure
+- **Rupture (What happened):** LLM API error status 404
+- **Response (How system reacted):** Retained existing assignment and flagged human intervention requirement
+- **Result (Current outcome):** Safe degradation without system crash
+
+---
+
+### [2026-12-01T03:29:19.104Z] Delegation Decision Failure
+- **Rupture (What happened):** LLM API error status 404
+- **Response (How system reacted):** Retained existing assignment and flagged human intervention requirement
+- **Result (Current outcome):** Safe degradation without system crash
+
+---
+
+### [2026-12-01T03:29:19.312Z] Delegation Decision Failure
+- **Rupture (What happened):** LLM API error status 404
+- **Response (How system reacted):** Retained existing assignment and flagged human intervention requirement
+- **Result (Current outcome):** Safe degradation without system crash
+
+---

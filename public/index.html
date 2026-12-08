@@ -261,6 +261,8 @@
           <div class="row">
             <input id="senderName" type="text" placeholder="Your Name (e.g., Alex)" value="Alex" aria-label="Your name">
             <textarea id="draft" rows="2" placeholder="Type a message, then press Send."></textarea>
+            <button type="button" id="upload-project" title="Upload a project (.md, .txt, .docx, .pdf)" aria-label="Upload a project file">📎</button>
+            <input type="file" id="project-file" accept=".md,.markdown,.txt,.docx,.pdf" hidden>
             <button class="primary" id="send" type="submit">Send</button>
           </div>
         </form>
@@ -329,6 +331,53 @@
     let busy = false;
     let currentTasks = [];
     const chatLog = [];
+
+    // Shared chat: every open browser polls the server, so everyone sees the same messages.
+    const clientId = Math.random().toString(36).slice(2) + Date.now().toString(36);
+    let feedCursor = 0;
+    let feedEpoch = null;
+
+    function share(items) {
+      fetch("/api/chat-feed", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clientId, items })
+      }).catch(() => {});
+    }
+
+    async function pollFeed() {
+      try {
+        const response = await fetch(`/api/chat-feed?after=${feedCursor}`);
+        if (!response.ok) return;
+        const payload = await response.json();
+        if (feedEpoch !== null && payload.epoch !== feedEpoch) {
+          // Someone pressed Reset Board: start the chat again from the beginning.
+          thread.replaceChildren();
+          chatLog.splice(0, chatLog.length);
+          feedCursor = 0;
+          feedEpoch = payload.epoch;
+          return pollFeed();
+        }
+        feedEpoch = payload.epoch;
+        let fromOthers = false;
+        for (const item of payload.items || []) {
+          feedCursor = Math.max(feedCursor, item.id);
+          if (item.clientId === clientId) continue;
+          fromOthers = true;
+          if (item.kind === "user") {
+            userMessage(item.senderName || "Teammate", item.text || "");
+            chatLog.push({ senderName: item.senderName || "Teammate", text: item.text || "" });
+          } else if (item.kind === "card" && item.card) botCard(item.card, item.proposalId);
+          else if (item.kind === "error") showError(item.text || "Questline could not finish.");
+        }
+        if (fromOthers) {
+          const state = await fetch("/api/project-state");
+          if (state.ok) renderBoard(await state.json());
+        }
+      } catch {
+        // Offline for a moment; try again on the next tick.
+      }
+    }
 
     document.querySelectorAll(".rail button").forEach((button) => {
       button.addEventListener("click", () => showView(button.dataset.view));
@@ -511,6 +560,7 @@
       const message = text.trim();
       const recentHistory = chatLog.slice(-8);
       userMessage(senderName, message);
+      share([{ kind: "user", senderName, text: message }]);
       try {
         const response = await fetch("/api/simulate-chat", {
           method: "POST",
@@ -523,10 +573,13 @@
         try { payload = raw ? JSON.parse(raw) : {}; }
         catch { throw new Error(raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() || "Pipeline failed"); }
         if (!response.ok) throw new Error(payload.error || "Pipeline failed");
-        botCard(payload.card, payload.proposalId || (payload.decision && payload.decision.proposalId));
+        const proposalId = payload.proposalId || (payload.decision && payload.decision.proposalId);
+        botCard(payload.card, proposalId);
+        share([{ kind: "card", card: payload.card, proposalId }]);
         renderInspector(payload);
       } catch (error) {
         showError(error.message);
+        share([{ kind: "error", text: error.message }]);
       } finally {
         busy = false;
         document.getElementById("send").disabled = false;
@@ -534,6 +587,8 @@
     }
 
     fetch("/api/project-state").then((response) => response.json()).then(renderBoard).catch(() => {});
+    pollFeed();
+    setInterval(pollFeed, 2000);
 
     document.getElementById("add-task").addEventListener("click", async () => {
       const name = document.getElementById("taskName").value.trim();
@@ -560,6 +615,8 @@
       if (!response.ok) return;
       thread.replaceChildren();
       chatLog.splice(0, chatLog.length);
+      const cleared = await fetch("/api/chat-feed/clear", { method: "POST" }).then((r) => r.json()).catch(() => null);
+      if (cleared) { feedEpoch = cleared.epoch; feedCursor = 0; }
       renderBoard(await response.json());
     });
 
@@ -567,6 +624,44 @@
       const response = await fetch("/api/team/load-board", { method: "POST" });
       if (!response.ok) return;
       renderBoard(await response.json());
+    });
+
+    async function uploadProject(fileName, body) {
+      if (busy) return;
+      busy = true;
+      document.getElementById("send").disabled = true;
+      const uploader = senderNameInput.value.trim() || "Teammate";
+      userMessage(uploader, `📎 Uploaded ${fileName}`);
+      share([{ kind: "user", senderName: uploader, text: `📎 Uploaded ${fileName}` }]);
+      try {
+        const response = await fetch("/api/team/upload-project", {
+          method: "POST",
+          headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(fileName) },
+          body
+        });
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || "The upload failed.");
+        botCard(payload.card, payload.proposalId);
+        share([{ kind: "card", card: payload.card, proposalId: payload.proposalId }]);
+        if (payload.project) renderBoard(payload.project);
+      } catch (error) {
+        showError(error.message);
+        share([{ kind: "error", text: error.message }]);
+      } finally {
+        busy = false;
+        document.getElementById("send").disabled = false;
+      }
+    }
+
+    document.getElementById("upload-project").addEventListener("click", () => document.getElementById("project-file").click());
+
+    document.getElementById("project-file").addEventListener("change", (event) => {
+      const file = event.target.files[0];
+      event.target.value = "";
+      if (!file) return;
+      if (!/\.(md|markdown|txt|docx|pdf)$/i.test(file.name)) return showError("Upload a .md, .txt, .docx or .pdf file.");
+      if (file.size > 10 * 1024 * 1024) return showError("That file is larger than 10 MB.");
+      uploadProject(file.name, file);
     });
 
     document.getElementById("composer").addEventListener("submit", (event) => {
