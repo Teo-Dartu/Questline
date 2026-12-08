@@ -8,6 +8,7 @@ export const AVAILABILITY_RULES = `When reading availability claims, extract bot
    - Casual day lists are availability, not skills. Save the named days even when no hour count is given.
    - availableWindows keeps the spoken window, such as ["Wednesday afternoon", "Friday"] or ["Thursday afternoon"].
    - "Swamped Mon and Tue" blocks only those days. A later free window still counts.
+   - "Can't make Friday", "cannot make the meeting", "no longer free Friday", and "unavailable Friday" block that day. Do not record it as free.
    - Afternoon or evening blocks with no wider phrase estimate to 4 hours.
    - "Completely free starting <day>" estimates to about 6 hours.
    - A named day with no hour count and no wider phrase is ambiguous. Do not invent a full-day number.
@@ -57,10 +58,16 @@ function collectWindows(fragment: string): string[] {
   });
 }
 
+const NEGATIVE_SPAN = /\b(?:can(?:not|'t)|cannot|unable to|won'?t|will not|no longer|not)\b[\s\S]{0,40}?\b(?:make|attend|do|come|join|free|available)\b(?:\s+(?:the|a|an|on|this|our|that))?[^.,;]*?(?=\b(?:but|however|although)\b|[,.;]|$)|\b(?:unavailable|not free|not available|no longer free)\b[^.,;]{0,40}/gi;
+
 function blockedDaysIn(rawText: string): string[] {
-  const clause = rawText.match(/\b(?:swamped|slammed|drowning|busy|midterms?|exams?)[^.]{0,60}/i);
-  if (!clause) return [];
-  return [...new Set(collectWindows(clause[0]).map(window => window.split(' ')[0]))];
+  const days: string[] = [];
+  const swamped = rawText.match(/\b(?:swamped|slammed|drowning|busy|midterms?|exams?)[^.]{0,60}/i);
+  if (swamped) days.push(...collectWindows(swamped[0]).map(window => window.split(' ')[0]));
+  for (const match of rawText.matchAll(NEGATIVE_SPAN)) {
+    days.push(...collectWindows(match[0]).map(window => window.split(' ')[0]));
+  }
+  return [...new Set(days)];
 }
 
 export function clarificationQuestion(day = 'that day'): string {
@@ -137,6 +144,9 @@ export function readAvailability(rawText: string): AvailabilityReading {
   if (availableDays.length > 0 && /\b(free|time|available|around|can work)\b/i.test(lower)) {
     return { ...base, estimatedHours: null, band: 'ambiguous', needsClarification: true };
   }
+  if (blockedDays.length > 0 && availableDays.length === 0) {
+    return { ...base, estimatedHours: null, band: 'blocked', needsClarification: false };
+  }
   return { ...base, estimatedHours: null, band: 'unknown', needsClarification: false };
 }
 
@@ -144,6 +154,9 @@ export function describeAvailability(reading: AvailabilityReading): string {
   const windows = reading.availableWindows.join(', ');
   const blocked = reading.blockedDays.length ? ` Blocked ${reading.blockedDays.join(', ')}.` : '';
   if (reading.band === 'explicit') return `${reading.estimatedHours} hours${windows ? ` (${windows})` : ''}`;
+  if (reading.band === 'blocked' && reading.blockedDays.length > 0 && reading.estimatedHours == null) {
+    return `Unavailable ${reading.blockedDays.join(', ')}.`;
+  }
   if (reading.band === 'blocked') return `Blocked, 0 hours.${blocked}`.trim();
   if (reading.band === 'light') return `Light availability, about 3 hours${windows ? ` (${windows})` : ''}`;
   if (reading.band === 'standard') return `About ${reading.estimatedHours} hours${windows ? ` (${windows})` : ''}.${blocked}`.trim();

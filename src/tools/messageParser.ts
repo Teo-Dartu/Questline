@@ -33,6 +33,7 @@ ${AVAILABILITY_RULES}
 6. "extractedFact": A concise 1-sentence factual summary of the clause.
 
 7. "can do", "free", or "available" followed by a day, time, or date (Friday, Wednesday, tomorrow, Dec 4th, 2pm) is category "schedule" and type "availability". Never category "skills".
+   "Can't make Friday", "cannot make the meeting", "no longer free Friday", and "unavailable Friday" are category "schedule" and block that day. Do not treat the day as free.
    "can do" followed by a skill or task (Python, finance, presentation, UI) is category "skills" and type "task_volunteer".
 
 8. An unrecorded deliverable ("we need to make a presentation") is category "progress" and type "new_task". Other kickoff goals are category "progress" and type "project_definition":
